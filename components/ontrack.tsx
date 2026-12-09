@@ -186,6 +186,7 @@ function Onboarding() {
 }
 
 type Mode = "photo" | "type" | "pick";
+const COMBO_LABEL = "Minoxidil + finasteride in one scalp solution";
 
 /** Shrinks a photo in the browser before upload (max 1280 px, JPEG), so it is small and fast. */
 async function shrinkPhoto(file: File): Promise<{ image: string; mime: string }> {
@@ -224,7 +225,8 @@ function SetupPlan() {
       setProduct(d.treatment);
       setBrandPick(d.matchedId);
       setCombo(d.treatment === "both" && d.form === "scalp"); setTimes(null);
-      setFound({ name: d.productName ?? PRODUCTS.find((p) => p.id === d.treatment)!.label, sure: d.confidence === "high" });
+      const isCombo = d.treatment === "both" && d.form === "scalp";
+      setFound({ name: d.productName ?? (isCombo ? COMBO_LABEL : PRODUCTS.find((p) => p.id === d.treatment)!.label), sure: d.confidence === "high" });
     } catch {
       setErr("No connection. Please pick from the list."); setMode("pick");
     } finally {
@@ -300,7 +302,7 @@ function SetupPlan() {
             ))}
             <button onClick={() => { setProduct("both"); setCombo(true); setBrandPick(null); setFound(null); }} aria-pressed={combo}
               className={`w-full rounded-2xl border p-4 text-left transition ${combo ? "border-[#1F2A24] bg-white ring-1 ring-[#1F2A24]" : "border-[#ECE6DC] bg-white"}`}>
-              <div className="text-sm font-semibold">Minoxidil + finasteride in one scalp solution</div>
+              <div className="text-sm font-semibold">{COMBO_LABEL}</div>
               <div className={`text-xs ${C.muted}`}>A single liquid or spray with both, applied to the scalp</div>
             </button>
             {brandList.length > 0 && (
@@ -325,7 +327,7 @@ function SetupPlan() {
         <div className="mt-3 rounded-2xl bg-[#E4EEE6] p-4" aria-live="polite">
           <p className="text-xs font-semibold text-[#3D6B52]">Found</p>
           <p className="font-bold">{found.name}</p>
-          <p className="text-sm">{combo ? "Minoxidil + finasteride in one scalp solution" : found.name !== PRODUCTS.find((p) => p.id === product)?.label ? PRODUCTS.find((p) => p.id === product)?.label : ""}</p>
+          <p className="text-sm">{combo ? (found.name === COMBO_LABEL ? "" : COMBO_LABEL) : found.name !== PRODUCTS.find((p) => p.id === product)?.label ? PRODUCTS.find((p) => p.id === product)?.label : ""}</p>
           {!found.sure && <p className={`mt-1 text-xs ${C.muted}`}>Not fully sure — check this is right, or switch to Pick.</p>}
         </div>
       )}
