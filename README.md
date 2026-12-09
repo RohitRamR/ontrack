@@ -5,9 +5,9 @@ A free, phone-first web app that helps people stay on minoxidil and/or finasteri
 Built for the **Mosaic Wellness Fellowship Builder Challenge** (Part 2) by Rohit Ram R.
 An independent student project, **not affiliated with or endorsed by Mosaic Wellness or any of its brands. Not medical advice.**
 
-- **Live (static, no AI):** https://rohitramr.github.io/ontrack/
 - **Research tool behind it:** https://github.com/RohitRamR/insightlab
-- **Live with AI:** see [Deploy with AI on Vercel](#deploy-with-ai-on-vercel). The Vercel link goes here once it's deployed.
+- **Live app (with AI):** https://ontrack-rho.vercel.app
+- **Backup copy (static, no AI):** https://rohitramr.github.io/ontrack/
 
 ---
 
