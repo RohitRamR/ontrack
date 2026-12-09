@@ -134,7 +134,7 @@ async function askClaude(userText: string): Promise<AskAnswer> {
 }
 
 export async function POST(req: Request) {
-  let body: { question?: unknown; product?: unknown; week?: unknown; brandProduct?: unknown };
+  let body: { question?: unknown; product?: unknown; week?: unknown; brandProduct?: unknown; combo?: unknown };
   try {
     body = await req.json();
   } catch {
@@ -155,7 +155,7 @@ export async function POST(req: Request) {
   if (limited(ip)) return json({ error: "That’s a lot of questions in an hour — please try again later." }, 429);
 
   const brandProduct = BRAND_PRODUCTS.find((b) => b.name === body.brandProduct)?.name ?? null;
-  const userText = `${contextLine(product, week, brandProduct)}\n\nQuestion: ${question}`;
+  const userText = `${contextLine(product, week, brandProduct, body.combo === true)}\n\nQuestion: ${question}`;
   try {
     return json(which === "gemini" ? await askGemini(userText) : await askClaude(userText));
   } catch (e) {

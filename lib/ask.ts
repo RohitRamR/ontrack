@@ -68,8 +68,8 @@ export const ANSWER_SCHEMA = {
   additionalProperties: false,
 } as const;
 
-export function contextLine(product: ProductId, week: number, brandProduct?: string | null) {
-  const p = product === "both" ? "minoxidil and finasteride" : product;
+export function contextLine(product: ProductId, week: number, brandProduct?: string | null, combo = false) {
+  const p = combo ? "minoxidil and finasteride together in one scalp solution (topical finasteride, not a tablet; the sources cover finasteride tablets, so say so when relevant)" : product === "both" ? "minoxidil and finasteride" : product;
   const named = brandProduct ? ` (their product: ${brandProduct}; you may refer to it by this name)` : "";
   return `User context: uses ${p}${named}, currently in week ${week} of treatment. Answer in the same language and script as the question below.`;
 }

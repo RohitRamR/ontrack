@@ -10,7 +10,11 @@ import type { ProductId } from "./content";
 /** doses = taken today; skipped = missed doses the user chose to skip (so "up next" moves on). */
 export type CheckIn = { doses: number; symptoms: string[]; note?: string; skipped?: number };
 /** reviewDate = the day the user committed to judge the treatment (set from the "Thinking of stopping?" check). */
-export type State = { product: ProductId | null; startDate: string | null; checkins: Record<string, CheckIn>; reviewDate?: string | null; brandProduct?: string | null };
+export type State = { product: ProductId | null; startDate: string | null; checkins: Record<string, CheckIn>; reviewDate?: string | null; brandProduct?: string | null; combo?: boolean; appsPerDay?: 1 | 2 | null; extras?: Extra[]; extraLog?: Record<string, Record<string, number>> };
+
+/** Other products (beard, skin, supplements…): a simple reminder only, no health content.
+ *  freq: 1 or 2 times a day, or "weekly" (on the weekday it was added). */
+export type Extra = { id: string; name: string; category: string; freq: 1 | 2 | "weekly"; addedOn: string };
 
 const KEY = "ontrack:v1";
 const EMPTY: State = { product: null, startDate: null, checkins: {} };
@@ -53,12 +57,26 @@ export function useAppState(): State | null {
 }
 
 export const actions = {
-  setup(product: ProductId, startDate: string, brandProduct: string | null = null) {
-    write({ ...read(), product, startDate, brandProduct });
+  setup(product: ProductId, startDate: string, brandProduct: string | null = null, combo = false, appsPerDay: 1 | 2 | null = null) {
+    write({ ...read(), product, startDate, brandProduct, combo, appsPerDay });
   },
   saveCheckIn(date: string, c: CheckIn) {
     const s = read();
     write({ ...s, checkins: { ...s.checkins, [date]: c } });
+  },
+  addExtra(e: Omit<Extra, "id" | "addedOn">) {
+    const s = read();
+    const extra: Extra = { ...e, id: Math.random().toString(36).slice(2, 9), addedOn: toKey(new Date()) };
+    write({ ...s, extras: [...(s.extras ?? []), extra] });
+  },
+  removeExtra(id: string) {
+    const s = read();
+    write({ ...s, extras: (s.extras ?? []).filter((x) => x.id !== id) });
+  },
+  tickExtra(date: string, id: string, count: number) {
+    const s = read();
+    const log = s.extraLog ?? {};
+    write({ ...s, extraLog: { ...log, [date]: { ...(log[date] ?? {}), [id]: count } } });
   },
   setReview(date: string | null) {
     write({ ...read(), reviewDate: date });

@@ -2,19 +2,18 @@
 
 import { useState } from "react";
 import {
-  BRAND_PRODUCTS, MISSED, PRODUCTS, ROUTINE, brandProductsFor, SOURCES, STAGES, questionsFor, symptomsFor, uses,
+  BRAND, BRAND_CATALOG, BRAND_PRODUCTS, MISSED, PRODUCTS, ROUTINE, brandProductsFor, SOURCES, STAGES, questionsFor, symptomsFor, uses,
   type Level, type ProductId, type SourceKey, type Stage,
 } from "@/lib/content";
 import type { AskAnswer } from "@/lib/ask";
-import { actions, addDays, daysBetween, fromKey, today, useAppState, type CheckIn, type State } from "@/lib/store";
+import { type Extra, actions, addDays, daysBetween, fromKey, today, useAppState, type CheckIn, type State } from "@/lib/store";
 
 type Tab = "today" | "progress" | "help";
-type View = Tab | "log" | "stop" | "report";
+type View = Tab | "log" | "stop" | "report" | "extra";
 type HelpFocus = "symptom" | "noresult" | null;
 const DRUGS = ["minoxidil", "finasteride"] as const;
 type Drug = (typeof DRUGS)[number];
 
-const perDay = (p: ProductId) => DRUGS.filter((d) => uses(p, d)).reduce((n, d) => n + ROUTINE[d].perDay, 0);
 const drugName: Record<Drug, string> = { minoxidil: "Minoxidil", finasteride: "Finasteride" };
 
 /** The day's doses in order, so "Up next" can always show one thing to do. */
@@ -25,6 +24,17 @@ function dosePlan(p: ProductId): Dose[] {
   const pm: Dose = { drug: "minoxidil", title: "Night dose of minoxidil", hint: "On a dry scalp. Wash your fingertips afterwards." };
   return p === "minoxidil" ? [am, pm] : p === "finasteride" ? [tab] : [am, tab, pm];
 }
+
+/** One scalp solution with minoxidil + finasteride: applied 1 or 2 times a day, as the user's doctor or label says. */
+function comboPlan(times: 1 | 2): Dose[] {
+  const hint = "On a dry scalp, the amount your doctor or the label says. Wash your hands afterwards.";
+  return times === 1
+    ? [{ drug: "minoxidil", title: "Apply your scalp solution", hint }]
+    : [{ drug: "minoxidil", title: "Morning application", hint }, { drug: "minoxidil", title: "Night application", hint }];
+}
+
+/** The user's daily plan. */
+const planOf = (s: State) => (s.combo ? comboPlan(s.appsPerDay ?? 1) : dosePlan(s.product!));
 
 /** Name of the brand product the user said they use, if any (never a recommendation). */
 const myProduct = (s: State) => BRAND_PRODUCTS.find((b) => b.id === s.brandProduct)?.name ?? null;
@@ -46,7 +56,7 @@ export default function OnTrack() {
   if (!state.product || !state.startDate) return <Shell><Onboarding /></Shell>;
 
   const go = (v: View, f: HelpFocus = null) => { setFocus(f); setView(v); window.scrollTo({ top: 0 }); };
-  const tab: Tab = view === "log" || view === "stop" ? "today" : view === "report" ? "progress" : view;
+  const tab: Tab = view === "log" || view === "stop" || view === "extra" ? "today" : view === "report" ? "progress" : view;
 
   return (
     <Shell tab={tab} onTab={(t) => go(t)}>
@@ -55,6 +65,7 @@ export default function OnTrack() {
       {view === "progress" && <Progress s={state} go={go} />}
       {view === "stop" && <StopCheck s={state} go={go} />}
       {view === "report" && <MonthlyReport s={state} back={() => go("progress")} />}
+      {view === "extra" && <AddExtra back={() => go("today")} />}
       {view === "help" && <Help key={focus ?? "none"} s={state} focus={focus} />}
     </Shell>
   );
@@ -190,6 +201,8 @@ function SetupPlan() {
   const [mode, setMode] = useState<Mode>(AI_ENABLED ? "photo" : "pick");
   const [product, setProduct] = useState<ProductId | null>(null);
   const [brandPick, setBrandPick] = useState<string | null>(null);
+  const [combo, setCombo] = useState(false);
+  const [times, setTimes] = useState<1 | 2 | null>(null);
   const [found, setFound] = useState<{ name: string; sure: boolean } | null>(null);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -209,6 +222,7 @@ function SetupPlan() {
       if (!d.treatment) { setErr("We couldn’t tell if that’s minoxidil or finasteride. Please pick below."); setMode("pick"); return; }
       setProduct(d.treatment);
       setBrandPick(d.matchedId);
+      setCombo(d.treatment === "both" && d.form === "scalp"); setTimes(null);
       setFound({ name: d.productName ?? PRODUCTS.find((p) => p.id === d.treatment)!.label, sure: d.confidence === "high" });
     } catch {
       setErr("No connection. Please pick from the list."); setMode("pick");
@@ -226,12 +240,12 @@ function SetupPlan() {
     }
   }
 
-  const plan = product ? dosePlan(product) : [];
+  const plan = product ? (combo ? (times ? comboPlan(times) : []) : dosePlan(product)) : [];
   const review = product && start ? reviewTarget({ product, startDate: start, checkins: {} }) : null;
 
   function begin() {
     if (!product) return;
-    actions.setup(product, start, brandPick);
+    actions.setup(product, start, brandPick, combo, combo ? times : null);
     if (review) actions.setReview(review.date);
   }
 
@@ -277,18 +291,23 @@ function SetupPlan() {
         {mode === "pick" && (
           <div className="space-y-2">
             {PRODUCTS.map((p) => (
-              <button key={p.id} onClick={() => { setProduct(p.id); setBrandPick(null); setFound(null); }} aria-pressed={product === p.id}
-                className={`w-full rounded-2xl border p-4 text-left transition ${product === p.id ? "border-[#1F2A24] bg-white ring-1 ring-[#1F2A24]" : "border-[#ECE6DC] bg-white"}`}>
+              <button key={p.id} onClick={() => { setProduct(p.id); setBrandPick(null); setFound(null); setCombo(false); }} aria-pressed={product === p.id && !combo}
+                className={`w-full rounded-2xl border p-4 text-left transition ${product === p.id && !combo ? "border-[#1F2A24] bg-white ring-1 ring-[#1F2A24]" : "border-[#ECE6DC] bg-white"}`}>
                 <div className="text-sm font-semibold">{p.label}</div>
                 <div className={`text-xs ${C.muted}`}>{p.hint}</div>
               </button>
             ))}
+            <button onClick={() => { setProduct("both"); setCombo(true); setBrandPick(null); setFound(null); }} aria-pressed={combo}
+              className={`w-full rounded-2xl border p-4 text-left transition ${combo ? "border-[#1F2A24] bg-white ring-1 ring-[#1F2A24]" : "border-[#ECE6DC] bg-white"}`}>
+              <div className="text-sm font-semibold">Minoxidil + finasteride in one scalp solution</div>
+              <div className={`text-xs ${C.muted}`}>A single liquid or spray with both, applied to the scalp</div>
+            </button>
             {brandList.length > 0 && (
               <div className="pt-2">
                 <p className="text-sm font-semibold">Which product is it? <span className={`font-normal ${C.muted}`}>(optional)</span></p>
                 <div className="mt-2 flex flex-wrap gap-2">
-                  {[...brandList.map((b) => ({ id: b.id, name: b.name })), { id: "", name: "Another brand / not sure" }].map((b) => (
-                    <button key={b.id || "none"} onClick={() => setBrandPick(b.id || null)} aria-pressed={(brandPick ?? "") === b.id}
+                  {[...brandList.map((b) => ({ id: b.id, name: b.name, bp: b })), { id: "", name: "Another brand / not sure", bp: null }].map((b) => (
+                    <button key={b.id || "none"} onClick={() => { setBrandPick(b.id || null); if (b.bp) { setProduct(b.bp.contains); setCombo(b.bp.form === "topical-combo"); } }} aria-pressed={(brandPick ?? "") === b.id}
                       className={`rounded-full px-4 py-2.5 text-sm ${(brandPick ?? "") === b.id ? "bg-[#1F2A24] font-semibold text-white" : "border border-[#E6E0D6] bg-white font-medium"}`}>
                       {b.name}
                     </button>
@@ -305,8 +324,23 @@ function SetupPlan() {
         <div className="mt-3 rounded-2xl bg-[#E4EEE6] p-4" aria-live="polite">
           <p className="text-xs font-semibold text-[#3D6B52]">Found</p>
           <p className="font-bold">{found.name}</p>
-          {found.name !== PRODUCTS.find((p) => p.id === product)?.label && <p className="text-sm">{PRODUCTS.find((p) => p.id === product)?.label}</p>}
+          <p className="text-sm">{combo ? "Minoxidil + finasteride in one scalp solution" : found.name !== PRODUCTS.find((p) => p.id === product)?.label ? PRODUCTS.find((p) => p.id === product)?.label : ""}</p>
           {!found.sure && <p className={`mt-1 text-xs ${C.muted}`}>Not fully sure — check this is right, or switch to Pick.</p>}
+        </div>
+      )}
+
+      {product && combo && (
+        <div className="mt-6">
+          <p className="text-lg font-bold">How often do you apply it?</p>
+          <p className={`text-xs ${C.muted}`}>As your doctor or the label says. Our health sources don’t cover combined scalp solutions.</p>
+          <div className="mt-2 flex gap-2">
+            {([1, 2] as const).map((n) => (
+              <button key={n} onClick={() => setTimes(n)} aria-pressed={times === n}
+                className={`h-12 flex-1 rounded-full text-sm ${times === n ? "bg-[#1F2A24] font-semibold text-white" : "border border-[#E6E0D6] bg-white font-medium"}`}>
+                {n === 1 ? "Once a day" : "Twice a day"}
+              </button>
+            ))}
+          </div>
         </div>
       )}
 
@@ -324,13 +358,16 @@ function SetupPlan() {
               {review && <li>• Review day <b>{fmtDate(review.date)}</b> <span className={C.muted}>({review.label} in, the first fair point to judge it)</span></li>}
             </ul>
             <p className={`mt-2 text-xs ${C.muted}`}>
-              Based on {plan.some((d) => d.drug === "minoxidil") ? "MedlinePlus" : ""}{plan.some((d) => d.drug === "minoxidil") && plan.some((d) => d.drug === "finasteride") ? " and " : ""}{plan.some((d) => d.drug === "finasteride") ? "NHS" : ""} guidance. If your doctor told you something different, follow your doctor.
+              {combo
+                ? "How often: as you told us, from your doctor or label. Timeline: MedlinePlus (minoxidil) and NHS (finasteride)."
+                : `Based on ${[plan.some((d) => d.drug === "minoxidil") && "MedlinePlus", plan.some((d) => d.drug === "finasteride") && "NHS"].filter(Boolean).join(" and ")} guidance.`}{" "}
+              If your doctor told you something different, follow your doctor.
             </p>
           </section>
         </>
       )}
 
-      <button disabled={!product || !start || start > max} onClick={begin} className={`${C.primary} mt-5 h-14 w-full text-base`}>
+      <button disabled={!product || !start || start > max || (combo && !times)} onClick={begin} className={`${C.primary} mt-5 h-14 w-full text-base`}>
         Start my plan
       </button>
     </div>
@@ -353,7 +390,7 @@ function Today({ s, go }: { s: State; go: (v: View, f?: HelpFocus) => void }) {
   const day = daysBetween(s.startDate!, t) + 1;
   const week = Math.floor((day - 1) / 7);
   const ci = s.checkins[t];
-  const plan = dosePlan(s.product!);
+  const plan = planOf(s);
   const need = plan.length;
   const taken = Math.min(ci?.doses ?? 0, need);
   const handled = Math.min(taken + (ci?.skipped ?? 0), need);
@@ -423,6 +460,7 @@ function Today({ s, go }: { s: State; go: (v: View, f?: HelpFocus) => void }) {
       </button>
 
       {s.reviewDate && <ReviewCard s={s} go={go} />}
+      <ExtrasCard s={s} go={go} />
 
       {DRUGS.filter((d) => uses(s.product!, d)).map((d) => <Journey key={d} drug={d} week={week} showName={s.product === "both"} />)}
 
@@ -488,7 +526,7 @@ function Journey({ drug, week, showName }: { drug: Drug; week: number; showName:
 }
 
 function streak(s: State) {
-  const need = perDay(s.product!);
+  const need = planOf(s).length;
   let n = 0;
   let d = today();
   // today only counts once it is complete; otherwise start from yesterday
@@ -502,7 +540,7 @@ function streak(s: State) {
 function LogView({ s, done }: { s: State; done: () => void }) {
   const t = today();
   const prev = s.checkins[t];
-  const need = perDay(s.product!);
+  const need = planOf(s).length;
   const [doses, setDoses] = useState(Math.min(prev?.doses ?? 0, need));
   const [note, setNote] = useState(prev?.note ?? "");
 
@@ -525,7 +563,7 @@ function LogView({ s, done }: { s: State; done: () => void }) {
       <Card>
         <h3 className="text-[15px] font-bold">Doses taken today</h3>
         <p className={`text-xs ${C.muted}`}>
-          {DRUGS.filter((d) => uses(s.product!, d)).map((d) => `${drugName[d]} ${ROUTINE[d].perDay}×`).join(" + ")} = {need} a day
+          {s.combo ? `Scalp solution ${need}×` : DRUGS.filter((d) => uses(s.product!, d)).map((d) => `${drugName[d]} ${ROUTINE[d].perDay}×`).join(" + ")} = {need} a day
         </p>
         <div className="mt-3 flex gap-2">
           {Array.from({ length: need + 1 }, (_, i) => (
@@ -569,7 +607,7 @@ function BackButton({ onClick }: { onClick: () => void }) {
 /** Last-28-day numbers, counted from the later of the start date and the first check-in, so a
  *  backdated start date does not count the days before the app was used as missed. */
 function recentStats(s: State) {
-  const need = perDay(s.product!);
+  const need = planOf(s).length;
   const t = today();
   const first = Object.keys(s.checkins).sort()[0];
   const from = first && first > s.startDate! ? first : s.startDate!;
@@ -838,7 +876,7 @@ function AskBox({ s }: { s: State }) {
       const r = await fetch(`${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}/api/ask`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ question, product: s.product, week, brandProduct: myProduct(s) }),
+        body: JSON.stringify({ question, product: s.product, week, brandProduct: myProduct(s), combo: !!s.combo }),
       });
       const data = await r.json();
       if (!r.ok || data.error) setErr(data.error ?? "Something went wrong. Please try again.");
@@ -1067,7 +1105,7 @@ function ReviewCard({ s, go }: { s: State; go: (v: View, f?: HelpFocus) => void 
 /* ---------------- month-by-month report ---------------- */
 
 function MonthlyReport({ s, back }: { s: State; back: () => void }) {
-  const need = perDay(s.product!);
+  const need = planOf(s).length;
   const t = today();
   const first = Object.keys(s.checkins).sort()[0];
   const total = daysBetween(s.startDate!, t) + 1;
@@ -1129,6 +1167,162 @@ function MonthlyReport({ s, back }: { s: State; back: () => void }) {
 
       <button onClick={() => window.print()} className={`no-print ${C.primary} mt-5 h-12 w-full text-[15px]`}>Print or save as PDF</button>
       <p className={`mt-3 text-[11px] ${C.muted}`}>Self-recorded in OnTrack. Not a medical record. Months are 4-week blocks from your start date; days before you started using OnTrack show as not tracked.</p>
+    </>
+  );
+}
+
+/* ---------------- other products (simple reminders) ---------------- */
+
+const freqLabel = (f: Extra["freq"]) => (f === "weekly" ? "Once a week" : f === 2 ? "Twice a day" : "Once a day");
+const dueToday = (x: Extra) => x.freq !== "weekly" || fromKey(x.addedOn).getDay() === new Date().getDay();
+
+function ExtrasCard({ s, go }: { s: State; go: (v: View) => void }) {
+  const extras = s.extras ?? [];
+  const log = s.extraLog?.[today()] ?? {};
+  return (
+    <section className={C.card} aria-label="Your other products">
+      <div className="flex items-center justify-between">
+        <h3 className="text-[15px] font-bold">Your other products</h3>
+        <button onClick={() => go("extra")} className="text-sm font-semibold text-[#2F5D46]">+ Add</button>
+      </div>
+      {extras.length === 0 ? (
+        <p className={`mt-1 text-sm ${C.muted}`}>Beard serum, shampoo, gummies, face wash… add them for a simple daily reminder.</p>
+      ) : (
+        <ul className="mt-2 divide-y divide-[#F0EBE3]">
+          {extras.map((x) => {
+            const need = x.freq === 2 ? 2 : 1;
+            const done = log[x.id] ?? 0;
+            const due = dueToday(x);
+            return (
+              <li key={x.id} className="flex items-center gap-3 py-2.5">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-semibold">{x.name}</p>
+                  <p className={`text-xs ${C.muted}`}>{freqLabel(x.freq)}{!due ? " · not today" : ""}</p>
+                </div>
+                {due && (
+                  <button
+                    onClick={() => actions.tickExtra(today(), x.id, done >= need ? 0 : done + 1)}
+                    aria-label={`${x.name}: ${done} of ${need} done. Tap to update.`}
+                    className={`h-10 min-w-[64px] rounded-full px-3 text-sm font-semibold ${done >= need ? "bg-[#E4EEE6] text-[#2F5D46]" : "border border-[#1F2A24]"}`}
+                  >
+                    {done >= need ? "Done ✓" : need === 2 ? `${done}/2` : "Mark"}
+                  </button>
+                )}
+                <button onClick={() => actions.removeExtra(x.id)} aria-label={`Remove ${x.name}`} className={`text-xs ${C.muted}`}>✕</button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <p className={`mt-2 text-[11px] ${C.muted}`}>Reminders only. OnTrack’s health answers cover hair-loss treatments, not these products — follow the label.</p>
+    </section>
+  );
+}
+
+function AddExtra({ back }: { back: () => void }) {
+  const [mode, setMode] = useState<Mode>(AI_ENABLED ? "photo" : "pick");
+  const [name, setName] = useState("");
+  const [category, setCategory] = useState("Other");
+  const [freq, setFreq] = useState<Extra["freq"] | null>(null);
+  const [fromLabel, setFromLabel] = useState(false);
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  async function identify(body: object) {
+    setBusy(true); setErr(null);
+    try {
+      const r = await fetch(`${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}/api/identify`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...body, purpose: "extra" }),
+      });
+      const d = await r.json();
+      if (!r.ok || d.error) { setErr(d.error ?? "Couldn’t recognise it. Pick from the list or type a name."); setMode("pick"); return; }
+      setName(d.name); setCategory(d.category); setFreq(d.freq); setFromLabel(!!d.freq);
+    } catch {
+      setErr("No connection. Pick from the list."); setMode("pick");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const tabs: [Mode, string][] = AI_ENABLED ? [["photo", "Photo"], ["type", "Type it"], ["pick", "Pick"]] : [["pick", "Pick"]];
+  const groups = [...new Set(BRAND_CATALOG.map((c) => c.category))];
+
+  return (
+    <>
+      <div className="mt-2 mb-4 flex items-center gap-3">
+        <BackButton onClick={back} />
+        <span className={`text-sm font-medium ${C.muted}`}>Add a product</span>
+      </div>
+      <h1 className="text-2xl font-bold tracking-tight">Add another product</h1>
+      <p className={`text-xs ${C.muted}`}>For a simple reminder. Photos are only used to read the label and aren’t saved.</p>
+
+      {tabs.length > 1 && (
+        <div role="tablist" className="mt-3 flex gap-1 rounded-full bg-[#EFEAE2] p-1">
+          {tabs.map(([m, label]) => (
+            <button key={m} role="tab" aria-selected={mode === m} onClick={() => { setMode(m); setErr(null); }}
+              className={`h-10 flex-1 rounded-full text-sm font-semibold ${mode === m ? "bg-white shadow-sm" : "text-[#6B706A]"}`}>{label}</button>
+          ))}
+        </div>
+      )}
+
+      <div className="mt-3">
+        {mode === "photo" && (
+          <label className={`flex min-h-28 cursor-pointer flex-col items-center justify-center rounded-3xl border-2 border-dashed border-[#D9D2C6] bg-white p-5 text-center ${busy ? "opacity-60" : ""}`}>
+            <span className="text-base font-bold">{busy ? "Reading the label…" : "Take or upload a photo"}</span>
+            <span className={`mt-1 text-xs ${C.muted}`}>Include the directions if you can — we’ll read how often to use it.</span>
+            <input type="file" accept="image/*" capture="environment" className="sr-only" disabled={busy}
+              onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ""; if (!f) return; try { await identify(await shrinkPhoto(f)); } catch { setErr("That photo couldn’t be opened."); } }} />
+          </label>
+        )}
+        {mode === "type" && (
+          <form onSubmit={(e) => { e.preventDefault(); if (text.trim()) identify({ text }); }}>
+            <input value={text} onChange={(e) => setText(e.target.value)} maxLength={300}
+              placeholder="e.g. Man Matters beard gummies, 2 a day"
+              className="w-full rounded-2xl border border-[#ECE6DC] bg-white p-3.5 text-sm" />
+            <button disabled={busy || !text.trim()} className={`${C.primary} mt-2 h-12 w-full text-sm`}>{busy ? "Finding it…" : "Find it"}</button>
+          </form>
+        )}
+        {mode === "pick" && (
+          <div className="space-y-3">
+            {groups.map((g) => (
+              <div key={g}>
+                <p className={`text-xs font-semibold ${C.muted}`}>{g}</p>
+                <div className="mt-1.5 flex flex-wrap gap-2">
+                  {BRAND_CATALOG.filter((c) => c.category === g).map((c) => (
+                    <button key={c.name} onClick={() => { setName(`${BRAND.name} ${c.name}`); setCategory(c.category); setFreq(null); setFromLabel(false); }}
+                      aria-pressed={name === `${BRAND.name} ${c.name}`}
+                      className={`rounded-full px-3.5 py-2 text-sm ${name === `${BRAND.name} ${c.name}` ? "bg-[#1F2A24] font-semibold text-white" : "border border-[#E6E0D6] bg-white font-medium"}`}>
+                      {c.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+        {err && <p role="alert" className="mt-2 text-sm text-[#9A4A2A]">{err}</p>}
+      </div>
+
+      {name && (
+        <section className={`${C.card} mt-4`} aria-label="New reminder">
+          <label className="text-xs font-semibold text-[#3D6B52]" htmlFor="xname">Product</label>
+          <input id="xname" value={name} onChange={(e) => setName(e.target.value)} maxLength={80}
+            className="mt-1 w-full rounded-xl border border-[#ECE6DC] p-2.5 text-sm font-semibold" />
+          <p className="mt-4 text-sm font-bold">How often?</p>
+          <p className={`text-xs ${C.muted}`}>{fromLabel ? "Read from the label — change it if your doctor said otherwise." : "As the label or your doctor says."}</p>
+          <div className="mt-2 flex gap-2">
+            {([1, 2, "weekly"] as const).map((f) => (
+              <button key={f} onClick={() => setFreq(f)} aria-pressed={freq === f}
+                className={`h-11 flex-1 rounded-full text-xs ${freq === f ? "bg-[#1F2A24] font-semibold text-white" : "border border-[#E6E0D6] bg-white font-medium"}`}>
+                {freqLabel(f)}
+              </button>
+            ))}
+          </div>
+          <button disabled={!freq || !name.trim()} onClick={() => { actions.addExtra({ name: name.trim(), category, freq: freq! }); back(); }}
+            className={`${C.primary} mt-4 h-12 w-full text-sm`}>Add reminder</button>
+        </section>
+      )}
     </>
   );
 }

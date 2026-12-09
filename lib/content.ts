@@ -156,6 +156,42 @@ export const BRAND = {
   consultUrl: null as string | null,
 };
 
-export type BrandProduct = { id: string; name: string; contains: ProductId };
-export const BRAND_PRODUCTS: BrandProduct[] = [];
-export const brandProductsFor = (p: ProductId) => BRAND_PRODUCTS.filter((x) => x.contains === p || p === "both");
+/**
+ * form: "topical" = minoxidil on the scalp; "tablet" = finasteride by mouth;
+ * "topical-combo" = minoxidil + finasteride in one scalp solution (how often to apply comes from the
+ * user's doctor or label, which the user confirms in setup; our sources don't give it).
+ * Names and strengths from public pharmacy listings (Clinikally, PharmEasy, 1mg), checked Dec 2026.
+ */
+export type BrandProduct = { id: string; name: string; contains: ProductId; form: "topical" | "tablet" | "topical-combo"; strength: string };
+export const BRAND_PRODUCTS: BrandProduct[] = [
+  { id: "mm-growmax-5", name: "Man Matters Growmax 5% Hair Topical Solution", contains: "minoxidil", form: "topical", strength: "Minoxidil 5%" },
+  { id: "mm-minoxifin", name: "Man Matters Minoxifin Hair Topical Solution", contains: "both", form: "topical-combo", strength: "Minoxidil 5% + Finasteride 0.1%" },
+  { id: "mm-minoxifin-advance", name: "Man Matters Minoxifin Advance Hair Topical Solution", contains: "both", form: "topical-combo", strength: "Minoxidil 5% + Finasteride 0.1%" },
+  { id: "mm-growmax-plus", name: "Man Matters Growmax+ Hair Topical Solution", contains: "both", form: "topical-combo", strength: "Minoxidil 10% + Finasteride 0.1%" },
+];
+/** Brand products to offer after the user picks a treatment type. Combos are scalp products, so they show under minoxidil too. */
+export const brandProductsFor = (p: ProductId) =>
+  BRAND_PRODUCTS.filter((x) => (p === "minoxidil" ? x.form !== "tablet" : p === "finasteride" ? x.form === "tablet" : true));
+
+/**
+ * Other Man Matters products people can add as simple reminders (no health advice is given about them).
+ * Names from public retailer listings (Nykaa, Flipkart, 1mg, BigBasket, Clinikally), checked Dec 2026.
+ * The photo and text options can also recognise products that aren't in this list.
+ */
+export type CatalogItem = { name: string; category: "Beard" | "Hair care" | "Skin" | "Body" | "Supplement" };
+export const BRAND_CATALOG: CatalogItem[] = [
+  { name: "Beardmax Growth Serum (Minoxidil 5%)", category: "Beard" },
+  { name: "BeardGro Beard Growth Tonic", category: "Beard" },
+  { name: "Beard Gummies", category: "Supplement" },
+  { name: "Derma Roller 0.5 mm", category: "Beard" },
+  { name: "Hair Growth Gummies", category: "Supplement" },
+  { name: "Advanced Hair Growth Tonic", category: "Hair care" },
+  { name: "Anti-Dandruff Shampoo (Ketoconazole)", category: "Hair care" },
+  { name: "Anti-Hair Fall Shampoo", category: "Hair care" },
+  { name: "Oil Control Face Wash (Salicylic Acid)", category: "Skin" },
+  { name: "Niacinamide Face Serum", category: "Skin" },
+  { name: "Charcoal Body Wash", category: "Body" },
+  { name: "Magnesium Gummies", category: "Supplement" },
+  { name: "Shilajit Gummies", category: "Supplement" },
+  { name: "Multivitamin Gummies", category: "Supplement" },
+];

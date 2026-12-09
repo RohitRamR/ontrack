@@ -75,6 +75,10 @@ OnTrack then **builds the plan automatically**: the daily doses, the review day 
 
 **Brand-aware, never selling.** Products from the brand list (`BRAND_PRODUCTS` in `lib/content.ts`, filled only from the brand's own public product pages) are shown by name in the plan and in AI answers. Other brands are recognised by ingredient but never named, and the AI is told never to recommend, compare or suggest buying any product.
 
+### Man Matters products, built in
+- **Hair-loss medicines** (from public pharmacy listings, Dec 2026): Growmax 5% (minoxidil 5%), Minoxifin and Minoxifin Advance (minoxidil 5% + finasteride 0.1% in one scalp solution), Growmax+ (minoxidil 10% + finasteride 0.1%). Combined scalp solutions get their own plan: the user confirms once or twice a day from their doctor or label, because the NHS and MedlinePlus sources don't cover them. The AI is told it's topical finasteride, not a tablet.
+- **Everything else** (beard serum, gummies, shampoo, face wash, derma roller…): *Your other products* on Today. Add by photo, typing or picking from the catalogue; the photo reads how often to use it from the label's directions, and the user confirms. These are reminders only: no health answers are given about them.
+
 ### Thinking of stopping? (the moment most apps miss)
 Other hair-care apps and trackers focus on reminders, photos or reordering. OnTrack steps in at the moment people actually quit:
 - Shows **where you really are**: your week, the point where the sources say the treatment can fairly be judged (minoxidil 4 months, then 1 year; finasteride 6 months), and your own dose % over the last 4 weeks.
