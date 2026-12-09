@@ -115,7 +115,7 @@ A printable record (Print or save as PDF) of each 4-week block since starting: d
   - **No label warning matches your answers** — it never says "safe"
 
   The result comes with the label's directions and its "stop and see a doctor if…" signs.
-- **Why:** the comment data in InsightLab shows "Is it safe for me?" is the most common customer question. That's 21% of Mosaic's questions and 34% of competitors'.
+- **Why:** in InsightLab's comment data, "Is it safe for me?" comes out as the most common customer question: about 21% of Mosaic's questions and 34% of competitors'. These are model predictions from a classifier trained on AI-made labels, not verified counts.
 - **Rules, not AI:** the verdict comes only from fixed rules written from official label text, and each reason links to its source:
   - [minoxidil 5% Drug Facts](https://dailymed.nlm.nih.gov/dailymed/fda/fdaDrugXsl.cfm?setid=9a8528df-3cd3-4c85-b7e9-0a0e761d6cbd)
   - [finasteride 1 mg prescribing information](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=00e934bb-c15b-490a-a852-839689a1231a)

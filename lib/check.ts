@@ -45,7 +45,7 @@ export const QUESTIONS: Record<QuestionId, Question> = {
   otherScalpMeds: { id: "otherScalpMeds", text: "Do you use any other medicine on your scalp?" },
   heart: { id: "heart", text: "Do you have any heart disease?" },
   allergy: { id: "allergy", text: "Have you ever had an allergic reaction to any ingredient of this product?" },
-  psa: { id: "psa", text: "Do you have, or expect, a PSA (prostate) blood test — or are you over 50?" },
+  psa: { id: "psa", text: "Do you have, or expect to have, a PSA (prostate) blood test?" },
 };
 
 type Outcome = "stop" | "doctor" | "note";

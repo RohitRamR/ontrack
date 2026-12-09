@@ -20,7 +20,10 @@ export function Checker({ product }: { product: CheckProduct }) {
   const qs = visibleQuestions(product, a);
   const answered = qs.every((q) => a[q.id]);
   const v = evaluate(product, a);
-  const head = HEAD[v.level];
+  // Prescription medicines: state the label fact and defer to the doctor — no start/stop instructions.
+  const head = v.level === "stop" && product.prescription
+    ? { ...HEAD.stop, title: "The label says this medicine is not for you", body: "Speak to your doctor about it." }
+    : HEAD[v.level];
 
   return (
     <div className="mx-auto w-full max-w-md px-4 py-6 text-[#3A423C]">
@@ -84,7 +87,7 @@ export function Checker({ product }: { product: CheckProduct }) {
           )}
 
           <div className="rounded-2xl bg-white p-4 shadow-sm">
-            <h3 className="text-sm font-bold text-[#9B2C1F]">Stop and see a doctor if you get</h3>
+            <h3 className="text-sm font-bold text-[#9B2C1F]">{product.prescription ? "Tell your doctor if you get" : "Stop and see a doctor if you get"}</h3>
             <ul className="mt-2 list-disc space-y-1.5 pl-5 text-sm">{product.stopIf.map((d) => <li key={d}>{d}</li>)}</ul>
             {product.notes?.map((n) => <p key={n} className="mt-3 rounded-xl bg-[#FBEFE3] p-3 text-sm">{n}</p>)}
           </div>
