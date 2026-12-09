@@ -86,6 +86,13 @@ Other hair-care apps and trackers focus on reminders, photos or reordering. OnTr
 - Always explains what stopping means (the treatment only works while used), and never tells anyone to stop or change a dose.
 - **Set my review day:** a commitment to keep going until a fair review date. Today then shows a countdown ("107 days · until then, no judging"). On the day, it says *It's your review day* and opens the report.
 
+### What to realistically expect (hair-stage preview)
+The user picks the drawing closest to their hair now (five simplified stages based on the Norwood scale) and moves a slider from month 1 to 12. Three drawings show **without treatment**, the **most common** result and a **better case**:
+- Built only from published average results: Kaufman 1998 (finasteride, 1,553 men, 2 years), Olsen 2002 (minoxidil 5%, 48 weeks) and a 1999 American Family Physician review (the crown responds best, the hairline least, finasteride helps most early on).
+- Before month 4 (minoxidil) or 6 (finasteride) all drawings stay the same, because that's when the sources say changes can first show.
+- It never edits a photo of the user. A generated "after" photo would read as a promise. The drawings are clearly illustrations, labelled *Not a promise, and not your hair*, with the sources linked under them.
+- If the user's recent doses are under 80%, it notes that trial results come from people using it every day.
+
 ### Month-by-month report
 A printable record (Print or save as PDF) of each 4-week block since starting: dose %, days logged, and symptoms logged. Days before the user started using OnTrack show as not tracked rather than missed. It's made for the review-day conversation with a doctor, so the decision is based on the user's own data, not a feeling.
 

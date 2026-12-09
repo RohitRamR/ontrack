@@ -2,14 +2,14 @@
 
 import { useState } from "react";
 import {
-  BRAND, BRAND_CATALOG, BRAND_PRODUCTS, MISSED, PRODUCTS, ROUTINE, brandProductsFor, SOURCES, STAGES, questionsFor, symptomsFor, uses,
+  BRAND, BRAND_CATALOG, EVIDENCE, HAIR_STAGES, BRAND_PRODUCTS, MISSED, PRODUCTS, ROUTINE, brandProductsFor, SOURCES, STAGES, questionsFor, symptomsFor, uses,
   type Level, type ProductId, type SourceKey, type Stage,
 } from "@/lib/content";
 import type { AskAnswer } from "@/lib/ask";
 import { type Extra, actions, addDays, daysBetween, fromKey, today, useAppState, type CheckIn, type State } from "@/lib/store";
 
 type Tab = "today" | "progress" | "help";
-type View = Tab | "log" | "stop" | "report" | "extra";
+type View = Tab | "log" | "stop" | "report" | "extra" | "expect";
 type HelpFocus = "symptom" | "noresult" | null;
 const DRUGS = ["minoxidil", "finasteride"] as const;
 type Drug = (typeof DRUGS)[number];
@@ -56,7 +56,7 @@ export default function OnTrack() {
   if (!state.product || !state.startDate) return <Shell><Onboarding /></Shell>;
 
   const go = (v: View, f: HelpFocus = null) => { setFocus(f); setView(v); window.scrollTo({ top: 0 }); };
-  const tab: Tab = view === "log" || view === "stop" || view === "extra" ? "today" : view === "report" ? "progress" : view;
+  const tab: Tab = view === "log" || view === "stop" || view === "extra" ? "today" : view === "report" || view === "expect" ? "progress" : view;
 
   return (
     <Shell tab={tab} onTab={(t) => go(t)}>
@@ -66,6 +66,7 @@ export default function OnTrack() {
       {view === "stop" && <StopCheck s={state} go={go} />}
       {view === "report" && <MonthlyReport s={state} back={() => go("progress")} />}
       {view === "extra" && <AddExtra back={() => go("today")} />}
+      {view === "expect" && <Expect s={state} back={() => go("progress")} />}
       {view === "help" && <Help key={focus ?? "none"} s={state} focus={focus} />}
     </Shell>
   );
@@ -715,6 +716,7 @@ function Progress({ s, go }: { s: State; go: (v: View, f?: HelpFocus) => void })
         )}
       </Card>
 
+      <button onClick={() => go("expect")} className={`${C.ghost} mb-2 w-full py-3.5 text-[15px]`}>What to realistically expect</button>
       <button onClick={() => go("report")} className={`${C.primary} mb-2 w-full py-3.5 text-[15px]`}>Month-by-month report</button>
       <button onClick={share} className={`${C.ghost} mb-2 w-full py-3.5 text-[15px]`}>Share summary with my doctor</button>
       {shared && <p className="mb-3 text-center text-xs font-semibold text-[#2F5D46]">{shared}</p>}
@@ -1321,6 +1323,144 @@ function AddExtra({ back }: { back: () => void }) {
           </div>
           <button disabled={!freq || !name.trim()} onClick={() => { actions.addExtra({ name: name.trim(), category, freq: freq! }); back(); }}
             className={`${C.primary} mt-4 h-12 w-full text-sm`}>Add reminder</button>
+        </section>
+      )}
+    </>
+  );
+}
+
+/* ---------------- what to realistically expect ---------------- */
+
+type Bald = { temples: number; front: number; crown: number };
+const clamp01 = (n: number) => Math.max(0, Math.min(1, n));
+
+/** Fixed grid of hair "dots" inside the head outline, each with a stable pseudo-random threshold. */
+const HAIR_DOTS = (() => {
+  const dots: { x: number; y: number; r: number }[] = [];
+  let seed = 7;
+  const rand = () => ((seed = (seed * 9301 + 49297) % 233280) / 233280);
+  for (let y = 14; y <= 112; y += 3.2)
+    for (let x = 10; x <= 90; x += 3.2) {
+      const jx = x + (rand() - 0.5) * 2, jy = y + (rand() - 0.5) * 2;
+      if (((jx - 50) / 39) ** 2 + ((jy - 64) / 48) ** 2 <= 1) dots.push({ x: jx, y: jy, r: rand() });
+    }
+  return dots;
+})();
+
+/** How bald the scalp is at a point: strongest in the middle of each area, fading at its edge. */
+function baldAt(x: number, y: number, b: Bald) {
+  const area = (cx: number, cy: number, rx: number, ry: number, v: number) => {
+    const d = ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2;
+    return d >= 1 ? 0 : v * (1 - d ** 2);
+  };
+  return Math.max(
+    area(26, 22, 13 + b.temples * 6, 13 + b.temples * 8, b.temples),
+    area(74, 22, 13 + b.temples * 6, 13 + b.temples * 8, b.temples),
+    area(50, 26, 10 + b.front * 26, 8 + b.front * 30, b.front),
+    area(50, 76, 8 + b.crown * 22, 8 + b.crown * 22, b.crown),
+  );
+}
+
+/** Top-down scalp drawing (front at the top). Clearly an illustration, not a photo. */
+function ScalpMap({ b, label }: { b: Bald; label: string }) {
+  return (
+    <svg viewBox="0 0 100 120" role="img" aria-label={label} className="h-auto w-full">
+      <ellipse cx="50" cy="63" rx="43" ry="53" fill="#EFD9C4" />
+      {HAIR_DOTS.map((d, i) => (baldAt(d.x, d.y, b) * 1.08 < d.r ? <circle key={i} cx={d.x} cy={d.y} r="1.9" fill="#3A2E28" /> : null))}
+      <text x="50" y="7" textAnchor="middle" fontSize="6" fill="#8A8F88">front</text>
+    </svg>
+  );
+}
+
+function Expect({ s, back }: { s: State; back: () => void }) {
+  const stage = HAIR_STAGES.find((h) => h.id === s.hairStage) ?? null;
+  const weeksIn = Math.max(0, Math.floor(daysBetween(s.startDate!, today()) / 7));
+  const nowMonth = Math.min(12, Math.round(weeksIn / 4.3));
+  const [month, setMonth] = useState(Math.max(4, Math.min(12, nowMonth || 6)));
+  const usesFin = uses(s.product!, "finasteride");
+  const usesMin = uses(s.product!, "minoxidil");
+  const firstMonth = usesMin ? 4 : 6; // MedlinePlus: minoxidil ≥4 months; NHS: finasteride 3–6 months
+  const rs = recentStats(s);
+  const pct = rs.first && rs.span >= 7 ? rs.adherence : null;
+
+  // How far along the effect is at this month (0 before the first point, 1 at 12 months).
+  const t = clamp01((month - firstMonth + 1) / (12 - firstMonth + 1));
+  const early = month < firstMonth;
+  const advanced = stage?.id === 5;
+  const base: Bald = stage ?? { temples: 0, front: 0, crown: 0 };
+  const without: Bald = { temples: clamp01(base.temples + 0.12 * (month / 12)), front: clamp01(base.front + 0.1 * (month / 12)), crown: clamp01(base.crown + 0.12 * (month / 12)) };
+  const common: Bald = { ...base, crown: clamp01(base.crown - (early ? 0 : 0.1 * t)) };
+  const better: Bald = {
+    temples: clamp01(base.temples - (early ? 0 : 0.05 * t)),
+    front: clamp01(base.front - (early ? 0 : (advanced ? 0 : 0.08) * t)),
+    crown: clamp01(base.crown - (early ? 0 : (advanced ? 0.08 : 0.4) * t)),
+  };
+
+  return (
+    <>
+      <div className="mt-2 mb-4 flex items-center gap-3">
+        <BackButton onClick={back} />
+        <span className={`text-sm font-medium ${C.muted}`}>Progress</span>
+      </div>
+      <h1 className="text-[26px] font-bold leading-tight tracking-tight">What to realistically expect</h1>
+      <div className="mt-3 rounded-2xl bg-[#FBEFE3] p-3.5 text-sm leading-relaxed">
+        <b>Not a promise, and not your hair.</b> These are drawings based on average results from clinical trials. Results differ a lot between people, and some see no regrowth at all.
+      </div>
+
+      <section className={`${C.card} mt-4`} aria-label="Your stage">
+        <h3 className="text-[15px] font-bold">Which looks most like you now?</h3>
+        <p className={`text-xs ${C.muted}`}>Seen from above, front at the top. Saved on this device only.</p>
+        <div className="mt-3 grid grid-cols-5 gap-1.5">
+          {HAIR_STAGES.map((h) => (
+            <button key={h.id} onClick={() => actions.setHairStage(h.id)} aria-pressed={stage?.id === h.id}
+              className={`rounded-xl p-1 ${stage?.id === h.id ? "bg-[#E4EEE6] ring-2 ring-[#1F2A24]" : "bg-[#F7F3EC]"}`}>
+              <ScalpMap b={h} label={`${h.label}: ${h.hint}`} />
+              <span className="block text-[10px] font-semibold leading-tight">{h.label}</span>
+            </button>
+          ))}
+        </div>
+        {stage && <p className={`mt-2 text-xs ${C.muted}`}>{stage.label}: {stage.hint}.</p>}
+      </section>
+
+      {stage && (
+        <section className={C.card} aria-label="Outcomes">
+          <div className="flex items-baseline justify-between">
+            <h3 className="text-[15px] font-bold">At month {month}</h3>
+            <span className={`text-xs ${C.muted}`}>You’re at month {nowMonth}</span>
+          </div>
+          <input type="range" min={1} max={12} value={month} onChange={(e) => setMonth(Number(e.target.value))}
+            aria-label="Month" className="mt-2 w-full accent-[#1F2A24]" />
+          <div className="mt-3 grid grid-cols-3 gap-2 text-center">
+            {[
+              { b: without, title: "Without treatment", note: "Usually keeps slowly getting worse" },
+              { b: common, title: "Most common", note: early ? "No change yet — expected" : "Loss slows or stops" },
+              { b: better, title: "Better case", note: early ? "No change yet — expected" : advanced ? "Holds on to what’s left" : "Thicker, mostly at the crown" },
+            ].map((o) => (
+              <div key={o.title}>
+                <div className="rounded-xl bg-[#F7F3EC] p-1.5"><ScalpMap b={o.b} label={`${o.title} at month ${month}: ${o.note}`} /></div>
+                <p className="mt-1 text-xs font-bold">{o.title}</p>
+                <p className={`text-[11px] leading-tight ${C.muted}`}>{o.note}</p>
+              </div>
+            ))}
+          </div>
+
+          <ul className="mt-4 space-y-2 text-sm leading-relaxed">
+            {early && <li>Month {month} is before the first point the sources say changes can show ({usesMin ? "4 months for minoxidil" : "3–6 months for finasteride"}). Seeing nothing now is normal.</li>}
+            <li><b>Keeping your hair is a win.</b> In the trials, men without treatment kept losing hair; holding steady is the most common good result.</li>
+            {(stage.crown > 0.5) && <li>The crown is the area most likely to respond.</li>}
+            {(stage.temples > 0.5 || stage.front > 0.3) && <li>A receded hairline rarely grows back much. The medicines mainly protect what’s there.</li>}
+            {advanced && <li>At this stage, medicines mostly help keep the hair that’s left. A doctor can talk you through other options.</li>}
+            {pct !== null && pct < 80 && <li>Trial results come from people using it every day. You’ve taken {pct}% of doses in the last 4 weeks.</li>}
+          </ul>
+
+          <div className="mt-4 space-y-1.5 border-t border-[#F0EBE3] pt-3">
+            {[usesFin && EVIDENCE.finasteride, usesMin && EVIDENCE.minoxidil, EVIDENCE.where].filter(Boolean).map((e) => e && (
+              <p key={e.url} className={`text-xs leading-relaxed ${C.muted}`}>
+                {e.finding} Source: <a className="underline" href={e.url} target="_blank" rel="noreferrer">{e.name}</a>
+              </p>
+            ))}
+            <p className={`text-xs ${C.muted}`}>The drawings show direction, not exact amounts. Talk to your doctor about what’s realistic for you.</p>
+          </div>
         </section>
       )}
     </>

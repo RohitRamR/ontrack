@@ -10,7 +10,7 @@ import type { ProductId } from "./content";
 /** doses = taken today; skipped = missed doses the user chose to skip (so "up next" moves on). */
 export type CheckIn = { doses: number; symptoms: string[]; note?: string; skipped?: number };
 /** reviewDate = the day the user committed to judge the treatment (set from the "Thinking of stopping?" check). */
-export type State = { product: ProductId | null; startDate: string | null; checkins: Record<string, CheckIn>; reviewDate?: string | null; brandProduct?: string | null; combo?: boolean; appsPerDay?: 1 | 2 | null; extras?: Extra[]; extraLog?: Record<string, Record<string, number>> };
+export type State = { product: ProductId | null; startDate: string | null; checkins: Record<string, CheckIn>; reviewDate?: string | null; brandProduct?: string | null; combo?: boolean; appsPerDay?: 1 | 2 | null; extras?: Extra[]; extraLog?: Record<string, Record<string, number>>; hairStage?: number | null };
 
 /** Other products (beard, skin, supplements…): a simple reminder only, no health content.
  *  freq: 1 or 2 times a day, or "weekly" (on the weekday it was added). */
@@ -77,6 +77,9 @@ export const actions = {
     const s = read();
     const log = s.extraLog ?? {};
     write({ ...s, extraLog: { ...log, [date]: { ...(log[date] ?? {}), [id]: count } } });
+  },
+  setHairStage(id: number | null) {
+    write({ ...read(), hairStage: id });
   },
   setReview(date: string | null) {
     write({ ...read(), reviewDate: date });

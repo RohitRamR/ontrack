@@ -195,3 +195,34 @@ export const BRAND_CATALOG: CatalogItem[] = [
   { name: "Shilajit Gummies", category: "Supplement" },
   { name: "Multivitamin Gummies", category: "Supplement" },
 ];
+
+/* ---------- "What to realistically expect" (illustration, not a prediction) ---------- */
+
+/** Clinical evidence behind the outcome illustration. Average trial results only. */
+export const EVIDENCE = {
+  finasteride: {
+    name: "Kaufman et al. 1998, J Am Acad Dermatol (finasteride 1 mg, 1,553 men, 2 years)",
+    url: "https://pubmed.ncbi.nlm.nih.gov/9777765/",
+    finding: "Finasteride slowed hair loss and increased hair counts over 2 years; men on placebo kept losing hair.",
+  },
+  minoxidil: {
+    name: "Olsen et al. 2002, J Am Acad Dermatol (minoxidil 5%, 393 men, 48 weeks)",
+    url: "https://pubmed.ncbi.nlm.nih.gov/12196747/",
+    finding: "On average 18.6 extra hairs in a small test area of the crown with 5% minoxidil, versus 3.9 with placebo.",
+  },
+  where: {
+    name: "American Family Physician 1999 review — Medical treatments for balding in men",
+    url: "https://pubmed.ncbi.nlm.nih.gov/10221304/",
+    finding: "The crown is the area most likely to respond; there is little regrowth at the front hairline. Finasteride's biggest benefit may be stopping further loss in the early stages.",
+  },
+} as const;
+
+/** Simplified hair-loss stages (based on the Norwood scale). Values are how bald each area is, 0–1. */
+export type HairStage = { id: number; label: string; hint: string; temples: number; front: number; crown: number };
+export const HAIR_STAGES: HairStage[] = [
+  { id: 1, label: "Early", hint: "Hairline slightly higher at the temples", temples: 0.45, front: 0, crown: 0 },
+  { id: 2, label: "Receding", hint: "Clear M-shape at the temples", temples: 0.9, front: 0.25, crown: 0 },
+  { id: 3, label: "Crown thinning", hint: "Thin spot at the back of the top", temples: 0.35, front: 0, crown: 0.7 },
+  { id: 4, label: "Both", hint: "Receding front and a thin crown", temples: 0.9, front: 0.5, crown: 0.8 },
+  { id: 5, label: "Advanced", hint: "Most of the top is bald", temples: 1, front: 1, crown: 1 },
+];
