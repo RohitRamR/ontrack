@@ -4,14 +4,21 @@ import { SOURCES, type Level, type ProductId, type SourceKey } from "@/lib/conte
 
 /**
  * POST /api/ask  { question, product, week }  ->  AskAnswer
- * The API key lives only in the server environment (ANTHROPIC_API_KEY on Vercel).
- * Questions are not stored or logged.
+ *
+ * Provider is chosen by which key the server has:
+ *   GEMINI_API_KEY    -> Google Gemini (free tier works; model: GEMINI_MODEL, default gemini-3.5-flash-lite)
+ *   ANTHROPIC_API_KEY -> Claude (model: ONTRACK_MODEL, default claude-opus-5-5)
+ * If both are set, AI_PROVIDER=gemini|claude picks one (default: gemini).
+ * Keys live only in the server environment. Questions are not stored or logged.
  */
-const MODEL = process.env.ONTRACK_MODEL || "claude-opus-5-5";
 const PRODUCTS: ProductId[] = ["minoxidil", "finasteride", "both"];
 const LEVELS: Level[] = ["ok", "doctor", "urgent"];
 
-// Best-effort per-IP limit so a public demo can't run up a bill (resets when the instance restarts).
+class UserError extends Error {
+  constructor(message: string, public status: number) { super(message); }
+}
+
+// Best-effort per-IP limit so a public demo can't exhaust the quota (resets when the instance restarts).
 const hits = new Map<string, number[]>();
 function limited(ip: string) {
   const now = Date.now();
@@ -22,6 +29,95 @@ function limited(ip: string) {
 }
 
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
+
+function provider(): "gemini" | "claude" | null {
+  const g = !!process.env.GEMINI_API_KEY, c = !!process.env.ANTHROPIC_API_KEY;
+  if (g && c) return process.env.AI_PROVIDER === "claude" ? "claude" : "gemini";
+  return g ? "gemini" : c ? "claude" : null;
+}
+
+/** Validate whatever JSON the model returned; never trust it as-is. */
+function finalize(text: string, name: AskAnswer["provider"]): AskAnswer {
+  let raw: Partial<AskAnswer>;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    throw new UserError("The answer came back garbled. Please try again.", 502);
+  }
+  const answer = String(raw.answer ?? "").trim().slice(0, 1200);
+  if (!answer) throw new UserError("No answer came back. Please try again.", 502);
+  return {
+    answer,
+    level: LEVELS.includes(raw.level as Level) ? (raw.level as Level) : "doctor",
+    sources: (Array.isArray(raw.sources) ? raw.sources : []).filter((k): k is SourceKey => typeof k === "string" && k in SOURCES),
+    covered: raw.covered !== false,
+    by: "ai",
+    provider: name,
+  };
+}
+
+/* ---- Google Gemini (Interactions API, REST) ---- */
+
+// Gemini's schema subset: same shape as ANSWER_SCHEMA without additionalProperties.
+const { additionalProperties: _omit, ...GEMINI_SCHEMA } = ANSWER_SCHEMA;
+void _omit;
+
+type GeminiStep = { type?: string; content?: { type?: string; text?: string }[] };
+type GeminiResponse = { status?: string; steps?: GeminiStep[]; error?: { code?: string; message?: string } };
+
+async function askGemini(userText: string): Promise<AskAnswer> {
+  const res = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-goog-api-key": process.env.GEMINI_API_KEY! },
+    body: JSON.stringify({
+      model: process.env.GEMINI_MODEL || "gemini-3.5-flash-lite",
+      system_instruction: SYSTEM_PROMPT,
+      input: userText,
+      response_format: { type: "text", mime_type: "application/json", schema: GEMINI_SCHEMA },
+      generation_config: { max_output_tokens: 1000, thinking_level: "low" },
+      store: false,
+    }),
+    signal: AbortSignal.timeout(25_000),
+  });
+  const data = (await res.json().catch(() => ({}))) as GeminiResponse;
+  if (!res.ok) {
+    if (res.status === 429) throw new UserError("The AI is busy right now. Please try again in a minute.", 429);
+    if (res.status === 401 || res.status === 403) throw new UserError("AI answers aren’t set up correctly on this copy of the app.", 503);
+    throw new UserError("The AI couldn’t answer just now. Please try again.", 502);
+  }
+  if (data.status !== "completed") throw new UserError("I couldn’t answer that one. Please try rephrasing, or ask your doctor.", 200);
+  const text = (data.steps ?? [])
+    .filter((st) => st.type === "model_output")
+    .flatMap((st) => st.content ?? [])
+    .filter((c) => c.type === "text" && c.text)
+    .map((c) => c.text)
+    .join("");
+  return finalize(text, "Gemini");
+}
+
+/* ---- Anthropic Claude ---- */
+
+async function askClaude(userText: string): Promise<AskAnswer> {
+  const client = new Anthropic();
+  try {
+    const res = await client.messages.create({
+      model: process.env.ONTRACK_MODEL || "claude-opus-5-5",
+      max_tokens: 2000,
+      system: SYSTEM_PROMPT,
+      cache_control: { type: "ephemeral" },
+      output_config: { effort: "low", format: { type: "json_schema", schema: ANSWER_SCHEMA } },
+      messages: [{ role: "user", content: userText }],
+    });
+    if (res.stop_reason === "refusal") throw new UserError("I can’t help with that one. Please ask your doctor.", 200);
+    const text = res.content.find((b) => b.type === "text");
+    return finalize(text && text.type === "text" ? text.text : "", "Claude");
+  } catch (e) {
+    if (e instanceof Anthropic.RateLimitError) throw new UserError("The AI is busy right now. Please try again in a minute.", 429);
+    if (e instanceof Anthropic.AuthenticationError) throw new UserError("AI answers aren’t set up correctly on this copy of the app.", 503);
+    if (e instanceof Anthropic.APIError) throw new UserError("The AI couldn’t answer just now. Please try again.", 502);
+    throw e;
+  }
+}
 
 export async function POST(req: Request) {
   let body: { question?: unknown; product?: unknown; week?: unknown };
@@ -39,40 +135,17 @@ export async function POST(req: Request) {
   const flag = redFlag(question);
   if (flag) return json(flag);
 
-  if (!process.env.ANTHROPIC_API_KEY) return json({ error: "AI answers aren’t switched on for this copy of the app." }, 503);
+  const which = provider();
+  if (!which) return json({ error: "AI answers aren’t switched on for this copy of the app." }, 503);
   const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
   if (limited(ip)) return json({ error: "That’s a lot of questions in an hour — please try again later." }, 429);
 
-  const client = new Anthropic();
+  const userText = `${contextLine(product, week)}\n\nQuestion: ${question}`;
   try {
-    const res = await client.messages.create({
-      model: MODEL,
-      max_tokens: 2000,
-      system: SYSTEM_PROMPT,
-      cache_control: { type: "ephemeral" },
-      output_config: { effort: "low", format: { type: "json_schema", schema: ANSWER_SCHEMA } },
-      messages: [{ role: "user", content: `${contextLine(product, week)}\n\nQuestion: ${question}` }],
-    });
-
-    if (res.stop_reason === "refusal") return json({ error: "I can’t help with that one. Please ask your doctor." }, 200);
-    const text = res.content.find((b) => b.type === "text");
-    if (!text || text.type !== "text") return json({ error: "No answer came back. Please try again." }, 502);
-
-    const raw = JSON.parse(text.text) as Partial<AskAnswer>;
-    const out: AskAnswer = {
-      answer: String(raw.answer ?? "").slice(0, 1200),
-      level: LEVELS.includes(raw.level as Level) ? (raw.level as Level) : "doctor",
-      sources: (raw.sources ?? []).filter((k): k is SourceKey => k in SOURCES),
-      covered: raw.covered !== false,
-      by: "ai",
-    };
-    if (!out.answer) return json({ error: "No answer came back. Please try again." }, 502);
-    return json(out);
+    return json(which === "gemini" ? await askGemini(userText) : await askClaude(userText));
   } catch (e) {
-    if (e instanceof Anthropic.RateLimitError) return json({ error: "The AI is busy right now. Please try again in a minute." }, 429);
-    if (e instanceof Anthropic.AuthenticationError) return json({ error: "AI answers aren’t set up correctly on this copy of the app." }, 503);
-    if (e instanceof Anthropic.APIError) return json({ error: "The AI couldn’t answer just now. Please try again." }, 502);
-    if (e instanceof SyntaxError) return json({ error: "The answer came back garbled. Please try again." }, 502);
+    if (e instanceof UserError) return json({ error: e.message }, e.status);
+    if (e instanceof Error && e.name === "TimeoutError") return json({ error: "The AI took too long. Please try again." }, 504);
     throw e;
   }
 }

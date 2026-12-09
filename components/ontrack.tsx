@@ -727,7 +727,7 @@ function AskBox({ s }: { s: State }) {
           <p className="mt-2 text-[15px] leading-relaxed">{res.answer}</p>
           <Source k={res.sources.length ? res.sources : null} />
           <p className={`mt-1 text-[11px] ${C.muted}`}>
-            {res.by === "safety" ? "Fixed safety answer, not AI." : "AI answer (Claude), limited to the sources above. It can be wrong — check with your doctor."}
+            {res.by === "safety" ? "Fixed safety answer, not AI." : `AI answer${res.provider ? ` (${res.provider})` : ""}, limited to the sources above. It can be wrong — check with your doctor.`}
           </p>
         </div>
       )}

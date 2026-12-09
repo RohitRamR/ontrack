@@ -78,7 +78,7 @@ There are three tabs, built around what someone on treatment does each day.
 
 ## 4. The AI feature and how it's kept safe
 
-**Ask anything** lets people type a question in their own words, in English, Hindi, Hinglish or other languages, for example *"Can I apply minoxidil right after a haircut?"* or *"Kya main gym ke baad laga sakta hoon?"*. Claude answers in the same language.
+**Ask anything** lets people type a question in their own words, in English, Hindi, Hinglish or other languages, for example *"Can I apply minoxidil right after a haircut?"* or *"Kya main gym ke baad laga sakta hoon?"*. The AI (Google Gemini by default, or Claude) answers in the same language.
 
 Health questions are risky to put in front of an AI, so it has firm limits:
 
@@ -89,12 +89,15 @@ Health questions are risky to put in front of an AI, so it has firm limits:
 | **Says when it doesn't know** | If the sources don't cover a question, the answer is labelled *Not in our sources* and points to a doctor. | `covered` field |
 | **No dosing advice** | It never tells anyone to start, stop or change a dose, and never gives a finasteride dose. | system prompt |
 | **Answer format is enforced** | The answer comes back as structured JSON (`answer`, `level`, `sources`, `covered`), checked against a schema and validated again on the server. Source links come from the app's own list, so the model can't invent a URL. | `ANSWER_SCHEMA`, `app/api/ask/route.ts` |
-| **The key stays on the server** | The Anthropic API key lives only in the server environment and never reaches the browser. | `app/api/ask/route.ts` |
+| **The key stays on the server** | The API key lives only in the server environment and never reaches the browser. | `app/api/ask/route.ts` |
 | **Abuse and cost limits** | Questions are capped at 400 characters, with 20 per hour per IP (best effort). | route |
 | **Privacy** | Only the question, the treatment and the week number are sent. Questions aren't stored or logged. Users are told not to type personal details. | route + UI |
 | **Clearly labelled** | Every AI answer says it's an AI answer limited to the listed sources, that it can be wrong, and to check with a doctor. | UI |
 
-Model: Claude (`claude-opus-5-5` by default; change it with `ONTRACK_MODEL`), at low effort for fast replies.
+**Models:** the server uses whichever key it has.
+- `GEMINI_API_KEY`: Google Gemini (`gemini-3.5-flash-lite` by default; change it with `GEMINI_MODEL`). Called through Google's Interactions API with `store: false`, so Google doesn't keep the conversation. Works on the free tier, but on that tier Google may use requests to improve its products.
+- `ANTHROPIC_API_KEY`: Claude (`claude-opus-5-5` by default; change it with `ONTRACK_MODEL`).
+- If both keys are set, `AI_PROVIDER=gemini|claude` chooses (default: Gemini).
 
 ## 5. Design process
 
@@ -117,13 +120,13 @@ The main design rule is one clear next action per screen, with reassurance befor
 ## 7. How it's built
 
 - **Next.js 16** (App Router), **React 19**, **Tailwind CSS v4**, TypeScript.
-- **@anthropic-ai/sdk** for the one AI route.
+- One AI route: Google Gemini over REST, or Claude through **@anthropic-ai/sdk**.
 
 ```
 app/
   page.tsx            → renders <OnTrack />
   layout.tsx          → font, metadata
-  api/ask/route.ts    → POST /api/ask: safety check → Claude → validated answer
+  api/ask/route.ts    → POST /api/ask: safety check → Gemini or Claude → validated answer
 components/
   ontrack.tsx         → the whole UI: Today, Help (+ Ask), Progress, onboarding
 lib/
@@ -151,15 +154,15 @@ npm run dev
 
 Open http://localhost:3000. Without an API key, everything works except **Ask anything**, which explains that AI isn't switched on. Emergency questions still get the safety answer.
 
-To try the AI locally, put `ANTHROPIC_API_KEY=...` in `.env.local`. That file is git-ignored, so never commit it.
+To try the AI locally, put `GEMINI_API_KEY=...` (free from aistudio.google.com) or `ANTHROPIC_API_KEY=...` in `.env.local`. That file is git-ignored, so never commit it.
 
 ### Deploy with AI on Vercel
 
 1. Import this repo at vercel.com/new. The defaults are fine, with no build settings to change.
-2. In **Settings → Environment Variables**, add `ANTHROPIC_API_KEY`, using a key from console.anthropic.com.
+2. In **Settings → Environment Variables**, add `GEMINI_API_KEY` (a free key from aistudio.google.com → Get API key). Or add `ANTHROPIC_API_KEY` to use Claude.
 3. Deploy. The app and `/api/ask` run together.
 
-Optional: set `ONTRACK_MODEL` to use a different Claude model.
+Optional: `GEMINI_MODEL` or `ONTRACK_MODEL` change the model.
 
 ### GitHub Pages (static, no AI)
 

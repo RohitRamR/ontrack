@@ -4,7 +4,7 @@
  */
 import { MISSED, QUESTIONS, ROUTINE, SOURCES, STAGES, SYMPTOMS, type Level, type ProductId, type SourceKey } from "./content";
 
-export type AskAnswer = { answer: string; level: Level; sources: SourceKey[]; covered: boolean; by: "ai" | "safety" };
+export type AskAnswer = { answer: string; level: Level; sources: SourceKey[]; covered: boolean; by: "ai" | "safety"; provider?: "Gemini" | "Claude" };
 
 /**
  * Red flags are answered by fixed, sourced text — never by the model — so an emergency always
