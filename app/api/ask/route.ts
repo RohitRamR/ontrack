@@ -66,7 +66,14 @@ type GeminiStep = { type?: string; content?: { type?: string; text?: string }[] 
 type GeminiResponse = { status?: string; steps?: GeminiStep[]; error?: { code?: string; message?: string } };
 
 async function askGemini(userText: string): Promise<AskAnswer> {
-  const res = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
+  let res = await callGemini(userText);
+  // One retry for Google's temporary server errors (5xx).
+  if (res.status >= 500) res = await callGemini(userText);
+  return readGemini(res);
+}
+
+function callGemini(userText: string) {
+  return fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-goog-api-key": process.env.GEMINI_API_KEY! },
     body: JSON.stringify({
@@ -77,9 +84,16 @@ async function askGemini(userText: string): Promise<AskAnswer> {
       generation_config: { max_output_tokens: 1000, thinking_level: "low" },
       store: false,
     }),
-    signal: AbortSignal.timeout(25_000),
+    signal: AbortSignal.timeout(20_000),
   });
+}
+
+async function readGemini(res: Response): Promise<AskAnswer> {
   const data = (await res.json().catch(() => ({}))) as GeminiResponse;
+  if (!res.ok || data.status !== "completed") {
+    // Log only the status and error code: never the question or the key.
+    console.warn(`gemini: http ${res.status}, status ${data.status ?? "-"}, error ${data.error?.code ?? "-"}: ${data.error?.message?.slice(0, 160) ?? ""}`);
+  }
   if (!res.ok) {
     if (res.status === 429) throw new UserError("The AI is busy right now. Please try again in a minute.", 429);
     if (res.status === 401 || res.status === 403) throw new UserError("AI answers aren’t set up correctly on this copy of the app.", 503);
