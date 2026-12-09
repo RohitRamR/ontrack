@@ -107,6 +107,29 @@ A printable record (Print or save as PDF) of each 4-week block since starting: d
 - **Share summary with my doctor:** a short text summary via the phone's share sheet, or copied to the clipboard.
 - **Download my data** or **Start over** (erases everything).
 
+### "Can I use this?" — QR label check
+
+- **How it works:** every product gets a QR sticker (mock labels at [`/qr`](https://ontrack-rho.vercel.app/qr)). Scanning it opens [`/check/<product>`](https://ontrack-rho.vercel.app/check). The page asks 4–11 yes / no / not sure questions and gives one of three results:
+  - **The label says this product is not for you**
+  - **Check with a doctor first**
+  - **No label warning matches your answers** — it never says "safe"
+
+  The result comes with the label's directions and its "stop and see a doctor if…" signs.
+- **Why:** the comment data in InsightLab shows "Is it safe for me?" is the most common customer question. That's 21% of Mosaic's questions and 34% of competitors'.
+- **Rules, not AI:** the verdict comes only from fixed rules written from official label text, and each reason links to its source:
+  - [minoxidil 5% Drug Facts](https://dailymed.nlm.nih.gov/dailymed/fda/fdaDrugXsl.cfm?setid=9a8528df-3cd3-4c85-b7e9-0a0e761d6cbd)
+  - [finasteride 1 mg prescribing information](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=00e934bb-c15b-490a-a852-839689a1231a)
+  - [ketoconazole 1% shampoo Drug Facts](https://dailymed.nlm.nih.gov/dailymed/fda/fdaDrugXsl.cfm?setid=a17b7424-ee7e-4fcc-b6b3-0904932ae319)
+
+  These are US labels on DailyMed. Each page says which label it uses, and that the pack's own leaflet comes first.
+- **Prescription products** (anything with finasteride, and Growmax+ with 10% minoxidil) always end at "a doctor decides". The checker gives no dose, start or stop advice for them.
+- **Unknown products** get "no verified information — ask a doctor or pharmacist". The checker never guesses.
+- **Private by design:** the QR holds only the product's address. Answers stay in the page's memory, never in the URL, storage or any network request. It also works on the static GitHub Pages copy.
+- **Code:**
+  - `lib/check.ts`: the knowledge base and rule engine; every rule was case-tested.
+  - `components/checker.tsx`: the page.
+  - `scripts/make-qr.cjs`: generates the QR SVGs, decoded and checked in Chrome.
+
 ## 4. The AI feature and how it's kept safe
 
 **Ask anything** lets people type a question in their own words, in English, Hindi, Hinglish or other languages, for example *"Can I apply minoxidil right after a haircut?"* or *"Kya main gym ke baad laga sakta hoon?"*. The AI (Google Gemini by default, or Claude) answers in the same language.
