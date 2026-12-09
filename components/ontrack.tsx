@@ -5,6 +5,7 @@ import {
   MISSED, PRODUCTS, ROUTINE, SOURCES, STAGES, questionsFor, symptomsFor, uses,
   type Level, type ProductId, type SourceKey, type Stage,
 } from "@/lib/content";
+import type { AskAnswer } from "@/lib/ask";
 import { actions, addDays, daysBetween, fromKey, today, useAppState, type CheckIn, type State } from "@/lib/store";
 
 type Tab = "today" | "progress" | "help";
@@ -654,5 +655,83 @@ function Help({ s, focus }: { s: State; focus: HelpFocus }) {
     </section>
   );
 
-  return focus === "noresult" ? <>{questionBlock}{symptomBlock}</> : <>{symptomBlock}{questionBlock}</>;
+  const ask = AI_ENABLED && <AskBox s={s} />;
+  return focus === "noresult" ? <>{questionBlock}{ask}{symptomBlock}</> : <>{symptomBlock}{ask}{questionBlock}</>;
+}
+
+/* ---------------- ask (AI) ---------------- */
+
+const AI_ENABLED = process.env.NEXT_PUBLIC_AI_ENABLED === "1";
+const EXAMPLES = ["Can I apply minoxidil right after a haircut?", "Kya main gym ke baad laga sakta hoon?", "Is it okay if I skip one day?"];
+
+function AskBox({ s }: { s: State }) {
+  const [q, setQ] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [res, setRes] = useState<AskAnswer | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const week = Math.floor(daysBetween(s.startDate!, today()) / 7) + 1;
+
+  const send = async (text = q) => {
+    const question = text.trim();
+    if (question.length < 3 || busy) return;
+    setQ(question); setBusy(true); setErr(null); setRes(null);
+    try {
+      const r = await fetch(`${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}/api/ask`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ question, product: s.product, week }),
+      });
+      const data = await r.json();
+      if (!r.ok || data.error) setErr(data.error ?? "Something went wrong. Please try again.");
+      else setRes(data as AskAnswer);
+    } catch {
+      setErr("Couldn’t reach the AI. Check your connection and try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="mb-6 rounded-3xl bg-[#EEF0FA] p-5">
+      <div className="flex items-center gap-2">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#4A55A2" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 3l1.8 4.6L18 9.4l-4.2 1.8L12 16l-1.8-4.8L6 9.4l4.2-1.8z" /><path d="M19 15l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z" /></svg>
+        <h2 className="text-lg font-bold">Ask anything</h2>
+      </div>
+      <p className="mt-1 text-sm text-[#52566E]">In English, Hindi or Hinglish. AI answers only from the same health sources — and says so when they don’t cover it.</p>
+      <form onSubmit={(e) => { e.preventDefault(); send(); }} className="mt-3">
+        <label htmlFor="ask" className="sr-only">Your question</label>
+        <textarea
+          id="ask" value={q} maxLength={400} rows={2}
+          onChange={(e) => setQ(e.target.value)}
+          onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }}
+          placeholder="e.g. Can I use it after colouring my hair?"
+          className="w-full resize-none rounded-2xl border border-[#DADDF0] bg-white p-3 text-sm"
+        />
+        <button type="submit" disabled={busy || q.trim().length < 3} className={`${C.primary} mt-2 h-11 w-full text-sm`}>
+          {busy ? "Thinking…" : "Ask"}
+        </button>
+      </form>
+      {!res && !err && !busy && (
+        <div className="mt-3 flex flex-wrap gap-2">
+          {EXAMPLES.map((x) => (
+            <button key={x} onClick={() => send(x)} className="rounded-full bg-white/80 px-3 py-1.5 text-xs font-medium text-[#3B4377]">{x}</button>
+          ))}
+        </div>
+      )}
+      {err && <p role="alert" className="mt-3 rounded-2xl bg-white/80 p-3 text-sm text-[#5C524A]">{err}</p>}
+      {res && (
+        <div aria-live="polite" className={`mt-3 rounded-2xl p-4 ${levelStyle[res.level].box}`}>
+          <span className={`inline-flex rounded-full px-3 py-1 text-[12px] font-semibold ${levelStyle[res.level].chip}`}>
+            {res.by === "safety" ? "Get help now" : res.covered ? levelStyle[res.level].label : "Not in our sources"}
+          </span>
+          <p className="mt-2 text-[15px] leading-relaxed">{res.answer}</p>
+          <Source k={res.sources.length ? res.sources : null} />
+          <p className={`mt-1 text-[11px] ${C.muted}`}>
+            {res.by === "safety" ? "Fixed safety answer, not AI." : "AI answer (Claude), limited to the sources above. It can be wrong — check with your doctor."}
+          </p>
+        </div>
+      )}
+      <p className={`mt-3 text-[11px] ${C.muted}`}>Don’t type your name, phone number or other personal details. Questions aren’t saved.</p>
+    </section>
+  );
 }

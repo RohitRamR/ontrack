@@ -22,9 +22,12 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      # GitHub Pages can only host static files, so this copy has no AI route (see README → AI).
+      - run: rm -rf app/api
       # Pages serves the site at /<repo-name>, so the app needs that base path.
       - run: npx next build
         env:
+          STATIC_EXPORT: "1"
           BASE_PATH: /${{ github.event.repository.name }}
       - run: touch out/.nojekyll
       - uses: actions/upload-pages-artifact@v3

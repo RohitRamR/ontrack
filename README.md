@@ -1,41 +1,176 @@
-# OnTrack — a hair-treatment journey companion
+# OnTrack — a hair-treatment companion
 
-An independent student project for the Mosaic Wellness Fellowship challenge (Part 2). Not affiliated with or endorsed by Mosaic Wellness or any of its brands. **Not medical advice.**
+A free, phone-first web app that helps people stay on minoxidil and/or finasteride long enough for the treatment to work. It tells you the one thing to do next, where you are on the timeline, and whether what you're noticing is common or a reason to call a doctor.
 
-## The problem it tackles
+Built for the **Mosaic Wellness Fellowship Builder Challenge** (Part 2) by Rohit Ram R.
+An independent student project, **not affiliated with or endorsed by Mosaic Wellness or any of its brands. Not medical advice.**
 
-In ~5,800 public App Store reviews and YouTube comments about Mosaic brands (collected with InsightLab, see `../insightlab`), a recurring theme is uncertainty during slow treatments: "is this normal?", "how long until it works?", "what if I stop?", "is it safe for me?". Hair-loss treatments take months to show any effect, and people who can't tell whether they're on track tend to quit early. *(The final problem statement will be confirmed against the 5 customer interviews.)*
+- **Live (static, no AI):** https://rohitramr.github.io/ontrack/
+- **Live with AI:** see [Deploy with AI on Vercel](#deploy-with-ai-on-vercel). The Vercel link goes here once it's deployed.
 
-## What it does
+---
 
-- **Timeline:** shows your current week and what's normal at that stage, for minoxidil, finasteride or both. Timings come from MedlinePlus and the NHS.
-- **10-second daily check-in:** doses taken plus any symptoms. Symptoms are sorted into *common / talk to a doctor / get help now*, with the reason and a source link.
-- **Progress:** dose adherence, streak, a 4-week calendar, and a symptom log you can show a doctor.
-- **Is this normal?:** answers to the most common worries, from public health sources only. Anything the sources don't cover goes to a doctor.
+## Contents
 
-## Privacy
+1. [The problem](#1-the-problem)
+2. [How I got here: the research system](#2-how-i-got-here-the-research-system)
+3. [What the app does](#3-what-the-app-does)
+4. [The AI feature and how it's kept safe](#4-the-ai-feature-and-how-its-kept-safe)
+5. [Design process](#5-design-process)
+6. [Privacy](#6-privacy)
+7. [How it's built](#7-how-its-built)
+8. [Run and deploy](#8-run-and-deploy)
+9. [Limitations and what's next](#9-limitations-and-whats-next)
 
-There's no account, server or analytics. Data is stored only in the browser's `localStorage` and never leaves the device. The app asks for no names, phone numbers or photos. Users can download or erase their data from the Progress tab.
+---
 
-## Content
+## 1. The problem
 
-All treatment-specific content (stages, symptoms, questions and their sources) lives in [`lib/content.ts`](lib/content.ts). The app can be adapted to another journey, such as Be Bodywise or Little Joys, by changing that one file.
+Hair-loss treatments are slow. The sources this app uses say minoxidil takes **at least 4 months, and up to a year**, before any effect shows, and finasteride usually takes **3 to 6 months**. During those months people see nothing change and hit side effects like an itchy or flaky scalp. They also can't easily tell what's normal, so many quit early. Quitting matters because these treatments only work while they're being used.
 
-Sources:
+The recurring questions are:
+
+- "Is this normal?" (itching, shedding, a missed dose)
+- "How long until it works? Is it working?"
+- "What happens if I stop?"
+- "Is this side effect dangerous?"
+
+OnTrack answers those questions when they come up, from trusted public sources, and makes the daily routine easy to keep.
+
+> Part 1 of the challenge (customer interviews) is documented separately. The problem statement above is checked against those interviews.
+
+## 2. How I got here: the research system
+
+Before building, I made a separate tool, **InsightLab**, to find a problem worth solving:
+
+- **Collect:** it gathered public customer feedback about Mosaic brands (App Store reviews and YouTube comments, about 5,800 records), using only sources that allow it.
+- **Tag:** it tagged each record by topic (results, side effects, delivery, support, authenticity…) and by severity, using a rule-based lexicon in English and Hinglish. *No LLM was used for this tagging.*
+- **Group:** it grouped records into problem clusters linked to their evidence.
+- **Rank:** it scored opportunities as `0.30·Frequency + 0.25·Severity + 0.20·Impact + 0.15·Market + 0.10·Confidence`.
+
+The highest-scoring opportunities were *result expectations*, *delivery alerts* and *a treatment companion that answers unanswered questions*. OnTrack combines the first and third.
+
+InsightLab isn't in this repository. It's an internal analysis tool that holds collected third-party text, so it's shown through screenshots in the Part 1 document and the demo video.
+
+## 3. What the app does
+
+There are three tabs, built around what someone on treatment does each day.
+
+### Today
+- **Up next:** a single card with the next dose (morning minoxidil → finasteride → night minoxidil, depending on the treatment).
+  - **Mark as done** ticks it off.
+  - **I missed it** shows the sourced missed-dose rule ("skip it, don't double up" for minoxidil; "take it when you remember unless the next dose is close" for finasteride), with **Skip this one** or **I've taken it now**.
+- **Your journey:** a 12-month bar for each treatment. It marks when first changes can show and says how many weeks are left ("About 6 weeks to month 4"), plus what's normal at this stage.
+- **Shortcuts for the two moments people quit:** *Noticed something?* and *No results yet? Read this before you stop.*
+- **Edit today's log:** correct the dose count or add a private note.
+
+### Help
+- **What are you noticing?** Tap a symptom to get a sourced answer, labelled *Common*, *Mention to your doctor* or *Get help now*, then **Add to today's log**. Less common warning signs sit behind "Show other symptoms", so the screen doesn't feel alarming.
+- **Ask anything (AI):** see [section 4](#4-the-ai-feature-and-how-its-kept-safe).
+- **Common questions:** 12 answers from the sources. Anything the sources don't cover says so and points to a doctor.
+
+### Progress
+- A 4-week calendar of doses taken, adherence %, current streak and week of treatment.
+- The symptoms you logged, each marked with how common it is.
+- **Share summary with my doctor:** a short text summary via the phone's share sheet, or copied to the clipboard.
+- **Download my data** or **Start over** (erases everything).
+
+## 4. The AI feature and how it's kept safe
+
+**Ask anything** lets people type a question in their own words, in English, Hindi, Hinglish or other languages, for example *"Can I apply minoxidil right after a haircut?"* or *"Kya main gym ke baad laga sakta hoon?"*. Claude answers in the same language.
+
+Health questions are risky to put in front of an AI, so it has firm limits:
+
+| Safeguard | How it works | Where |
+|---|---|---|
+| **Emergencies never go to the AI** | Questions mentioning chest pain, a racing heart, breathing trouble, swelling, fainting or self-harm (English and Hinglish) get a fixed, sourced "get help now" answer. This works even if the AI is down. | `lib/ask.ts` → `redFlag()` |
+| **Only answers from the sources** | The model gets a knowledge pack built from the same `lib/content.ts` facts (MedlinePlus, NHS) and is told not to add medical facts of its own. | `lib/ask.ts` → `knowledgePack()` |
+| **Says when it doesn't know** | If the sources don't cover a question, the answer is labelled *Not in our sources* and points to a doctor. | `covered` field |
+| **No dosing advice** | It never tells anyone to start, stop or change a dose, and never gives a finasteride dose. | system prompt |
+| **Answer format is enforced** | The answer comes back as structured JSON (`answer`, `level`, `sources`, `covered`), checked against a schema and validated again on the server. Source links come from the app's own list, so the model can't invent a URL. | `ANSWER_SCHEMA`, `app/api/ask/route.ts` |
+| **The key stays on the server** | The Anthropic API key lives only in the server environment and never reaches the browser. | `app/api/ask/route.ts` |
+| **Abuse and cost limits** | Questions are capped at 400 characters, with 20 per hour per IP (best effort). | route |
+| **Privacy** | Only the question, the treatment and the week number are sent. Questions aren't stored or logged. Users are told not to type personal details. | route + UI |
+| **Clearly labelled** | Every AI answer says it's an AI answer limited to the listed sources, that it can be wrong, and to check with a doctor. | UI |
+
+Model: Claude (`claude-opus-5-5` by default; change it with `ONTRACK_MODEL`), at low effort for fast replies.
+
+## 5. Design process
+
+The UI went through three rounds on a design canvas before any code changed:
+
+1. **A — playful:** bright blue and lime with a mascot. Rejected as too childish for a health topic.
+2. **B — warm habit tracker:** a cream and orange study, used for reference.
+3. **C — calm and grown-up (shipped):** an off-white background, soft sage, peach and lavender cards, and the Plus Jakarta Sans font. A first version with a dark green panel felt too clinical ("too scary"), so it was softened: encouraging wording ("You're right on track", "It's normal not to see a difference yet"), no heavy dark blocks, and warning signs hidden until asked for.
+
+The main design rule is one clear next action per screen, with reassurance before warnings and warnings still one tap away.
+
+## 6. Privacy
+
+- There are no accounts, sign-up, analytics or photos.
+- Doses, symptoms and notes are stored only in the browser's `localStorage`, under the key `ontrack:v1`.
+- The only thing that ever leaves the phone is an **Ask anything** question (plus the treatment and week number), sent to the AI and not stored.
+- Users can download or erase their data at any time.
+- The app contains no customer names or phone numbers.
+
+## 7. How it's built
+
+- **Next.js 16** (App Router), **React 19**, **Tailwind CSS v4**, TypeScript.
+- **@anthropic-ai/sdk** for the one AI route.
+
+```
+app/
+  page.tsx            → renders <OnTrack />
+  layout.tsx          → font, metadata
+  api/ask/route.ts    → POST /api/ask: safety check → Claude → validated answer
+components/
+  ontrack.tsx         → the whole UI: Today, Help (+ Ask), Progress, onboarding
+lib/
+  content.ts          → every medical fact, with its source (the single source of truth)
+  ask.ts              → red-flag rules, knowledge pack, system prompt, answer schema
+  store.ts            → localStorage state (useSyncExternalStore) and date helpers
+.github/workflows/pages.yml → static build for GitHub Pages (AI route removed)
+```
+
+All treatment content lives in [`lib/content.ts`](lib/content.ts). To point the app at another long, uncertain treatment journey (for example a skin or women's-health routine), change that one file. The UI and the AI's knowledge pack follow it.
+
+**Sources:**
 - MedlinePlus, Minoxidil Topical: https://medlineplus.gov/druginfo/meds/a689003.html
 - NHS, Finasteride: https://www.nhs.uk/medicines/finasteride/
 - NHS, Hair loss: https://www.nhs.uk/conditions/hair-loss/
 
-## Run locally
+## 8. Run and deploy
+
+### Run locally
 
 ```bash
 npm install
 npm run dev
 ```
 
-## Deploy (static)
+Open http://localhost:3000. Without an API key, everything works except **Ask anything**, which explains that AI isn't switched on. Emergency questions still get the safety answer.
 
-`npx next build` writes a static site to `out/`.
+To try the AI locally, put `ANTHROPIC_API_KEY=...` in `.env.local`. That file is git-ignored, so never commit it.
 
-- **GitHub Pages:** push to a public repo, then under Settings → Pages set Source to "GitHub Actions". `.github/workflows/pages.yml` builds and publishes on every push to `main`.
-- **Vercel or Netlify:** import the repo; no extra settings are needed.
+### Deploy with AI on Vercel
+
+1. Import this repo at vercel.com/new. The defaults are fine, with no build settings to change.
+2. In **Settings → Environment Variables**, add `ANTHROPIC_API_KEY`, using a key from console.anthropic.com.
+3. Deploy. The app and `/api/ask` run together.
+
+Optional: set `ONTRACK_MODEL` to use a different Claude model.
+
+### GitHub Pages (static, no AI)
+
+Every push to `main` runs `.github/workflows/pages.yml`. It removes the API route and builds with `STATIC_EXPORT=1`, so the Ask box is hidden and everything else works. One-time setup: under **Settings → Pages**, set Source to "GitHub Actions".
+
+## 9. Limitations and what's next
+
+- **Not a medical device.** It shows general information from three public sources. Anything outside them goes to a doctor.
+- The red-flag check is keyword-based. It's a safety net, not a diagnosis, and the AI is also told to treat these signs as urgent.
+- The rate limit is in-memory, so it's best effort. A real launch would need a shared store.
+- **Next:**
+  - Reminders (notifications) at the user's own dose times.
+  - Monthly progress photos kept on the device, to compare month 1 with month 4.
+  - More languages in the fixed content.
+  - A check-in with a doctor at the 4-month and 12-month marks.
