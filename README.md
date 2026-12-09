@@ -62,8 +62,18 @@ There are three tabs, built around what someone on treatment does each day.
   - **Mark as done** ticks it off.
   - **I missed it** shows the sourced missed-dose rule ("skip it, don't double up" for minoxidil; "take it when you remember unless the next dose is close" for finasteride), with **Skip this one** or **I've taken it now**.
 - **Your journey:** a 12-month bar for each treatment. It marks when first changes can show and says how many weeks are left ("About 6 weeks to month 4"), plus what's normal at this stage.
-- **Shortcuts for the two moments people quit:** *Noticed something?* and *No results yet? Read this before you stop.*
+- **Shortcuts for the two moments people quit:** *Noticed something?* and *Thinking of stopping?*
 - **Edit today's log:** correct the dose count or add a private note.
+
+### Thinking of stopping? (the moment most apps miss)
+Other hair-care apps and trackers focus on reminders, photos or reordering. OnTrack steps in at the moment people actually quit:
+- Shows **where you really are**: your week, the point where the sources say the treatment can fairly be judged (minoxidil 4 months, then 1 year; finasteride 6 months), and your own dose % over the last 4 weeks.
+- Asks **why**: no results, side effects, hard to keep up, cost, or something else. Then it answers that reason from the sources: "too early to tell" with the timeline, a symptom check, habit tips and the missed-dose rule, or "talk it through with your doctor".
+- Always explains what stopping means (the treatment only works while used), and never tells anyone to stop or change a dose.
+- **Set my review day:** a commitment to keep going until a fair review date. Today then shows a countdown ("107 days · until then, no judging"). On the day, it says *It's your review day* and opens the report.
+
+### Month-by-month report
+A printable record (Print or save as PDF) of each 4-week block since starting: dose %, days logged, and symptoms logged. Days before the user started using OnTrack show as not tracked rather than missed. It's made for the review-day conversation with a doctor, so the decision is based on the user's own data, not a feeling.
 
 ### Help
 - **What are you noticing?** Tap a symptom to get a sourced answer, labelled *Common*, *Mention to your doctor* or *Get help now*, then **Add to today's log**. Less common warning signs sit behind "Show other symptoms", so the screen doesn't feel alarming.

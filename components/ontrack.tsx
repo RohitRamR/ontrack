@@ -9,7 +9,7 @@ import type { AskAnswer } from "@/lib/ask";
 import { actions, addDays, daysBetween, fromKey, today, useAppState, type CheckIn, type State } from "@/lib/store";
 
 type Tab = "today" | "progress" | "help";
-type View = Tab | "log";
+type View = Tab | "log" | "stop" | "report";
 type HelpFocus = "symptom" | "noresult" | null;
 const DRUGS = ["minoxidil", "finasteride"] as const;
 type Drug = (typeof DRUGS)[number];
@@ -43,13 +43,15 @@ export default function OnTrack() {
   if (!state.product || !state.startDate) return <Shell><Onboarding /></Shell>;
 
   const go = (v: View, f: HelpFocus = null) => { setFocus(f); setView(v); window.scrollTo({ top: 0 }); };
-  const tab: Tab = view === "log" ? "today" : view;
+  const tab: Tab = view === "log" || view === "stop" ? "today" : view === "report" ? "progress" : view;
 
   return (
     <Shell tab={tab} onTab={(t) => go(t)}>
       {view === "today" && <Today s={state} go={go} />}
       {view === "log" && <LogView s={state} done={() => go("today")} />}
-      {view === "progress" && <Progress s={state} />}
+      {view === "progress" && <Progress s={state} go={go} />}
+      {view === "stop" && <StopCheck s={state} go={go} />}
+      {view === "report" && <MonthlyReport s={state} back={() => go("progress")} />}
       {view === "help" && <Help key={focus ?? "none"} s={state} focus={focus} />}
     </Shell>
   );
@@ -286,6 +288,8 @@ function Today({ s, go }: { s: State; go: (v: View, f?: HelpFocus) => void }) {
         Edit today’s log
       </button>
 
+      {s.reviewDate && <ReviewCard s={s} go={go} />}
+
       {DRUGS.filter((d) => uses(s.product!, d)).map((d) => <Journey key={d} drug={d} week={week} showName={s.product === "both"} />)}
 
       <div className="grid grid-cols-2 gap-2.5">
@@ -293,9 +297,9 @@ function Today({ s, go }: { s: State; go: (v: View, f?: HelpFocus) => void }) {
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#B5562A" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 21s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 11c0 5.6-7 10-7 10z" /></svg>
           <span><span className="block text-[15px] font-bold">Noticed something?</span><span className="mt-0.5 block text-xs text-[#5C524A]">Itch, shedding, more</span></span>
         </button>
-        <button onClick={() => go("help", "noresult")} className="flex min-h-[112px] flex-col justify-between rounded-3xl bg-[#EEF0FA] p-4 text-left">
+        <button onClick={() => go("stop")} className="flex min-h-[112px] flex-col justify-between rounded-3xl bg-[#EEF0FA] p-4 text-left">
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#4A55A2" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
-          <span><span className="block text-[15px] font-bold">No results yet?</span><span className="mt-0.5 block text-xs text-[#52566E]">Read this before you stop</span></span>
+          <span><span className="block text-[15px] font-bold">Thinking of stopping?</span><span className="mt-0.5 block text-xs text-[#52566E]">A 30-second check first</span></span>
         </button>
       </div>
     </>
@@ -428,11 +432,11 @@ function BackButton({ onClick }: { onClick: () => void }) {
 
 /* ---------------- progress ---------------- */
 
-function Progress({ s }: { s: State }) {
+/** Last-28-day numbers, counted from the later of the start date and the first check-in, so a
+ *  backdated start date does not count the days before the app was used as missed. */
+function recentStats(s: State) {
   const need = perDay(s.product!);
   const t = today();
-  // Count from the later of the start date and the first check-in, so a backdated start date
-  // does not count the days before the app was used as missed.
   const first = Object.keys(s.checkins).sort()[0];
   const from = first && first > s.startDate! ? first : s.startDate!;
   const span = Math.min(28, Math.max(daysBetween(from, t) + 1, 1));
@@ -443,6 +447,39 @@ function Progress({ s }: { s: State }) {
   const week = Math.floor(daysBetween(s.startDate!, t) / 7) + 1;
   const counts = new Map<string, number>();
   range.forEach((d) => s.checkins[d]?.symptoms.forEach((x) => counts.set(x, (counts.get(x) ?? 0) + 1)));
+  return { need, t, first, span, days, adherence, week, counts };
+}
+
+const treatmentName = (p: ProductId) => (p === "both" ? "Minoxidil + finasteride" : p === "minoxidil" ? "Minoxidil" : "Finasteride");
+const fmtDate = (k: string, year = true) => fromKey(k).toLocaleDateString(undefined, { day: "numeric", month: "short", ...(year ? { year: "numeric" } : {}) });
+
+function summaryText(s: State) {
+  const { t, span, adherence, week, counts } = recentStats(s);
+  const symList = symptomsFor(s.product!);
+  return [
+    `OnTrack summary (${fmtDate(t)})`,
+    `Treatment: ${treatmentName(s.product!)}`,
+    `Started: ${fmtDate(s.startDate!)} (week ${week})`,
+    `Doses taken, last ${span} day${span === 1 ? "" : "s"}: ${adherence}%`,
+    `Symptoms logged: ${counts.size ? [...counts].map(([id, n]) => `${symList.find((x) => x.id === id)?.label ?? id} ×${n}`).join(", ") : "none"}`,
+    ...(s.reviewDate ? [`Planned review day: ${fmtDate(s.reviewDate)}`] : []),
+    "Self-recorded in OnTrack. Not a medical record.",
+  ].join("\n");
+}
+
+async function shareSummary(s: State): Promise<string | null> {
+  const text = summaryText(s);
+  try {
+    if (navigator.share) { await navigator.share({ title: "OnTrack summary", text }); return "Shared"; }
+    await navigator.clipboard.writeText(text);
+    return "Summary copied — paste it to your doctor";
+  } catch {
+    return null; // user cancelled
+  }
+}
+
+function Progress({ s, go }: { s: State; go: (v: View, f?: HelpFocus) => void }) {
+  const { need, t, first, span, days, adherence, week, counts } = recentStats(s);
   const symList = symptomsFor(s.product!);
   const [confirm, setConfirm] = useState(false);
   const [shared, setShared] = useState<string | null>(null);
@@ -450,20 +487,7 @@ function Progress({ s }: { s: State }) {
   const product = PRODUCTS.find((p) => p.id === s.product)?.label;
   const headline = !first ? "Your progress will show here" : adherence >= 80 ? "Steady and consistent" : "Building the habit";
 
-  const share = async () => {
-    const lines = [
-      `OnTrack summary (${fromKey(t).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })})`,
-      `Treatment: ${product}`,
-      `Started: ${fromKey(s.startDate!).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })} (week ${week})`,
-      `Doses taken, last ${span} day${span === 1 ? "" : "s"}: ${adherence}%`,
-      `Symptoms logged: ${counts.size ? [...counts].map(([id, n]) => `${symList.find((x) => x.id === id)?.label ?? id} ×${n}`).join(", ") : "none"}`,
-      "Self-recorded in OnTrack. Not a medical record.",
-    ].join("\n");
-    try {
-      if (navigator.share) { await navigator.share({ title: "OnTrack summary", text: lines }); setShared("Shared"); }
-      else { await navigator.clipboard.writeText(lines); setShared("Summary copied — paste it to your doctor"); }
-    } catch { /* user cancelled */ }
-  };
+  const share = async () => setShared(await shareSummary(s));
 
   return (
     <>
@@ -519,7 +543,8 @@ function Progress({ s }: { s: State }) {
         )}
       </Card>
 
-      <button onClick={share} className={`${C.ghost} h-13 mb-2 w-full py-3.5 text-[15px]`}>Share summary with my doctor</button>
+      <button onClick={() => go("report")} className={`${C.primary} mb-2 w-full py-3.5 text-[15px]`}>Month-by-month report</button>
+      <button onClick={share} className={`${C.ghost} mb-2 w-full py-3.5 text-[15px]`}>Share summary with my doctor</button>
       {shared && <p className="mb-3 text-center text-xs font-semibold text-[#2F5D46]">{shared}</p>}
 
       <Card className="mt-3">
@@ -733,5 +758,243 @@ function AskBox({ s }: { s: State }) {
       )}
       <p className={`mt-3 text-[11px] ${C.muted}`}>Don’t type your name, phone number or other personal details. Questions aren’t saved.</p>
     </section>
+  );
+}
+
+/* ---------------- thinking of stopping? ---------------- */
+
+/**
+ * The first point where the sources say the treatment can fairly be judged:
+ * minoxidil ~4 months (then 1 year), finasteride 3–6 months. Returns null if that point has passed.
+ */
+function reviewTarget(s: State): { date: string; label: string } | null {
+  const weeksIn = Math.floor(daysBetween(s.startDate!, today()) / 7);
+  const options: { week: number; label: string }[] =
+    s.product === "minoxidil" ? [{ week: 16, label: "4 months" }, { week: 52, label: "1 year" }] : [{ week: 26, label: "6 months" }];
+  const next = options.find((o) => o.week > weeksIn);
+  return next ? { date: addDays(s.startDate!, next.week * 7), label: next.label } : null;
+}
+
+function Line({ children, src }: { children: React.ReactNode; src?: SourceKey | SourceKey[] }) {
+  return (
+    <div className="mt-3 text-[15px] leading-relaxed">
+      {children}
+      {src && <Source k={src} />}
+    </div>
+  );
+}
+
+type Reason = "noresult" | "side" | "hard" | "cost" | "other";
+const REASONS: { id: Reason; label: string }[] = [
+  { id: "noresult", label: "I don’t see any results" },
+  { id: "side", label: "Side effects" },
+  { id: "hard", label: "Hard to keep up every day" },
+  { id: "cost", label: "The cost" },
+  { id: "other", label: "Something else" },
+];
+
+function StopCheck({ s, go }: { s: State; go: (v: View, f?: HelpFocus) => void }) {
+  const { week, adherence, first } = recentStats(s);
+  const [reason, setReason] = useState<Reason | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const target = reviewTarget(s);
+  const drugs = DRUGS.filter((d) => uses(s.product!, d));
+  const tooEarly = !!target;
+  const lowAdherence = !!first && adherence < 80;
+
+  const commit = () => { if (target) actions.setReview(target.date); go("today"); };
+
+  return (
+    <>
+      <div className="mt-2 mb-4 flex items-center gap-3">
+        <BackButton onClick={() => go("today")} />
+        <span className={`text-sm font-medium ${C.muted}`}>Before you decide</span>
+      </div>
+      <h1 className="text-[26px] font-bold leading-tight tracking-tight">Thinking of stopping?</h1>
+      <p className={`mt-1 text-sm ${C.muted}`}>That’s okay to feel. Let’s look at where you actually are first.</p>
+
+      <div className="mt-4 grid grid-cols-2 gap-2.5">
+        <Stat bg="bg-[#EEF0FA]" value={`Week ${week}`} label={target ? `fair review at ${target.label}` : "past the review point"} />
+        <Stat bg="bg-[#E4EEE6]" value={first ? `${adherence}%` : "—"} label="doses taken, last 4 weeks" />
+      </div>
+
+      <h2 className="mt-6 text-[15px] font-bold">What’s making you think about it?</h2>
+      <div className="mt-3 flex flex-wrap gap-2">
+        {REASONS.map((r) => (
+          <button
+            key={r.id}
+            onClick={() => setReason(r.id)}
+            aria-pressed={reason === r.id}
+            className={`rounded-full px-4 py-2.5 text-sm ${reason === r.id ? "bg-[#1F2A24] font-semibold text-white" : "border border-[#E6E0D6] bg-white font-medium"}`}
+          >
+            {r.label}
+          </button>
+        ))}
+      </div>
+
+      {reason && (
+        <section className="mt-5 rounded-3xl bg-white p-5 border border-[#F0EBE3]" aria-live="polite">
+          {reason === "noresult" && (
+            tooEarly ? (
+              <>
+                <p className="text-lg font-bold">It’s too early to tell — not a sign it’s failing.</p>
+                {drugs.map((d) => (
+                  <Line key={d} src={stageAt(STAGES[d], week - 1).source}>
+                    <b>{drugName[d]}:</b> {stageAt(STAGES[d], week - 1).expect}
+                  </Line>
+                ))}
+                {lowAdherence && (
+                  <Line>You’ve taken <b>{adherence}%</b> of your doses lately. Giving it a fair trial means using it as directed every day until your review.</Line>
+                )}
+              </>
+            ) : (
+              <>
+                <p className="text-lg font-bold">You’ve reached the point the sources mention for a review.</p>
+                <Line src={drugs.map((d) => stageAt(STAGES[d], week - 1).source)}>
+                  {drugs.map((d) => stageAt(STAGES[d], week - 1).expect).join(" ")}
+                </Line>
+              </>
+            )
+          )}
+          {reason === "side" && (
+            <>
+              <p className="text-lg font-bold">Check what you’re noticing first.</p>
+              <Line>Many side effects are common and mild, and some need a doctor quickly. Look yours up, then talk to your doctor before stopping a prescribed medicine.</Line>
+              <button onClick={() => go("help", "symptom")} className={`${C.ghost} mt-4 h-12 w-full text-[15px]`}>Check a symptom</button>
+            </>
+          )}
+          {reason === "hard" && (
+            <>
+              <p className="text-lg font-bold">Let’s make it easier, not stop.</p>
+              {drugs.map((d) => <Line key={d} src={STAGES[d][0].source}><b>{drugName[d]}:</b> {STAGES[d][0].tip}</Line>)}
+              <Line src={drugs.map((d) => MISSED[d].source)}>Missing one isn’t a failure. {drugs.map((d) => MISSED[d].text).join(" ")}</Line>
+            </>
+          )}
+          {reason === "cost" && (
+            <>
+              <p className="text-lg font-bold">Talk it through with your doctor first.</p>
+              <Line>They can tell you which options fit your situation and budget. OnTrack doesn’t recommend products or prices.</Line>
+            </>
+          )}
+          {reason === "other" && <p className="text-lg font-bold">Talk to your doctor before deciding.</p>}
+
+          <Line src={["hairloss", "minoxidil"]}>
+            <span className="rounded-2xl bg-[#FDEBDD] px-3 py-2 block">
+              <b>Good to know:</b> treatments only work while you use them. With minoxidil, most new hair is lost within a few months of stopping. Talk to your doctor before stopping a prescribed medicine.
+            </span>
+          </Line>
+
+          <div className="mt-5 flex flex-col gap-2">
+            {target && reason !== "side" && (
+              <>
+              <button onClick={commit} className={`${C.primary} min-h-12 w-full px-4 py-3 text-[15px]`}>
+                Set my review day: {fmtDate(target.date, false)}
+              </button>
+              <p className={`-mt-1 mb-1 text-center text-xs ${C.muted}`}>Keep going until then, then judge it with your doctor.</p>
+              </>
+            )}
+            <button onClick={async () => setNote(await shareSummary(s))} className={`${C.ghost} h-12 w-full text-[15px]`}>Share my summary with my doctor</button>
+            {note && <p className="text-center text-xs font-semibold text-[#2F5D46]">{note}</p>}
+          </div>
+        </section>
+      )}
+      <p className={`mt-4 text-[11px] ${C.muted}`}>Guidance from public health sources, not medical advice. The decision is yours and your doctor’s.</p>
+    </>
+  );
+}
+
+function ReviewCard({ s, go }: { s: State; go: (v: View, f?: HelpFocus) => void }) {
+  const left = daysBetween(today(), s.reviewDate!);
+  if (left > 0)
+    return (
+      <section className="mb-3 flex items-center gap-4 rounded-3xl border border-[#F0EBE3] bg-white p-4">
+        <div className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl bg-[#EEF0FA] text-center leading-tight">
+          <span className="text-lg font-bold">{left}</span><span className="-mt-1 text-[10px] text-[#52566E]">day{left === 1 ? "" : "s"}</span>
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="text-[15px] font-bold">Review day · {fmtDate(s.reviewDate!, false)}</div>
+          <div className={`text-xs ${C.muted}`}>Until then, no judging — just keep going.</div>
+        </div>
+        <button onClick={() => actions.setReview(null)} className={`text-xs font-semibold ${C.muted}`} aria-label="Remove review day">Remove</button>
+      </section>
+    );
+  return (
+    <section className="mb-3 rounded-3xl bg-[#EEF0FA] p-5">
+      <div className="text-[15px] font-bold">It’s your review day</div>
+      <p className="mt-1 text-sm leading-relaxed text-[#3B4377]">You gave it a fair trial. Look at your month-by-month report, then talk to your doctor about how it’s going.</p>
+      <div className="mt-3 flex gap-2">
+        <button onClick={() => go("report")} className={`${C.primary} h-11 flex-1 text-sm`}>See my report</button>
+        <button onClick={() => actions.setReview(null)} className="h-11 rounded-full bg-white px-4 text-sm font-semibold">Done</button>
+      </div>
+    </section>
+  );
+}
+
+/* ---------------- month-by-month report ---------------- */
+
+function MonthlyReport({ s, back }: { s: State; back: () => void }) {
+  const need = perDay(s.product!);
+  const t = today();
+  const first = Object.keys(s.checkins).sort()[0];
+  const total = daysBetween(s.startDate!, t) + 1;
+  const blocks = Math.ceil(total / 28);
+  const symList = symptomsFor(s.product!);
+
+  const rows = Array.from({ length: blocks }, (_, i) => {
+    const start = addDays(s.startDate!, i * 28);
+    const endFull = addDays(start, 27);
+    const end = endFull > t ? t : endFull;
+    const days = Array.from({ length: daysBetween(start, end) + 1 }, (_, j) => addDays(start, j));
+    const tracked = first ? days.filter((d) => d >= first) : [];
+    const logged = tracked.filter((d) => s.checkins[d]);
+    const doses = tracked.reduce((n, d) => n + Math.min(s.checkins[d]?.doses ?? 0, need), 0);
+    const pct = tracked.length ? Math.round((doses / (tracked.length * need)) * 100) : null;
+    const sym = new Map<string, number>();
+    tracked.forEach((d) => s.checkins[d]?.symptoms.forEach((x) => sym.set(x, (sym.get(x) ?? 0) + 1)));
+    return { i, start, end, pct, logged: logged.length, tracked: tracked.length, sym };
+  }).reverse();
+
+  return (
+    <>
+      <div className="no-print mt-2 mb-4 flex items-center gap-3">
+        <BackButton onClick={back} />
+        <span className={`text-sm font-medium ${C.muted}`}>Progress</span>
+      </div>
+      <h1 className="text-[26px] font-bold leading-tight tracking-tight">Month-by-month report</h1>
+      <p className={`mt-1 text-sm ${C.muted}`}>
+        {treatmentName(s.product!)} · started {fmtDate(s.startDate!)} · {blocks} month{blocks === 1 ? "" : "s"} so far
+        {s.reviewDate && ` · review day ${fmtDate(s.reviewDate)}`}
+      </p>
+
+      <div className="mt-5 space-y-2.5">
+        {rows.map((r) => (
+          <section key={r.i} className="rounded-3xl border border-[#F0EBE3] bg-white p-4">
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="text-[15px] font-bold">Month {r.i + 1}</span>
+              <span className={`text-xs ${C.muted}`}>{fmtDate(r.start, false)} – {fmtDate(r.end, false)}</span>
+            </div>
+            {r.pct === null ? (
+              <p className={`mt-1 text-sm ${C.muted}`}>Not tracked in OnTrack</p>
+            ) : (
+              <>
+                <div className="mt-3 h-2 rounded-full bg-[#EFEAE2]"><div className="h-2 rounded-full bg-[#7FA88E]" style={{ width: `${r.pct}%` }} /></div>
+                <div className="mt-2 flex justify-between text-sm">
+                  <span><b>{r.pct}%</b> of doses</span>
+                  <span className={C.muted}>{r.logged}/{r.tracked} days logged</span>
+                </div>
+                {r.sym.size > 0 && (
+                  <p className={`mt-1.5 text-xs ${C.muted}`}>
+                    Logged: {[...r.sym].map(([id, n]) => `${symList.find((x) => x.id === id)?.label ?? id} ×${n}`).join(", ")}
+                  </p>
+                )}
+              </>
+            )}
+          </section>
+        ))}
+      </div>
+
+      <button onClick={() => window.print()} className={`no-print ${C.primary} mt-5 h-12 w-full text-[15px]`}>Print or save as PDF</button>
+      <p className={`mt-3 text-[11px] ${C.muted}`}>Self-recorded in OnTrack. Not a medical record. Months are 4-week blocks from your start date; days before you started using OnTrack show as not tracked.</p>
+    </>
   );
 }

@@ -15,3 +15,10 @@ body {
   font-family: var(--font-jakarta), system-ui, sans-serif;
   color: #1f2a24;
 }
+
+/* Month-by-month report: print only the report. */
+@media print {
+  nav, footer, header, .no-print { display: none !important; }
+  body, body > div { background: #fff !important; }
+  section { break-inside: avoid; }
+}

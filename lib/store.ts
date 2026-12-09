@@ -9,7 +9,8 @@ import type { ProductId } from "./content";
  */
 /** doses = taken today; skipped = missed doses the user chose to skip (so "up next" moves on). */
 export type CheckIn = { doses: number; symptoms: string[]; note?: string; skipped?: number };
-export type State = { product: ProductId | null; startDate: string | null; checkins: Record<string, CheckIn> };
+/** reviewDate = the day the user committed to judge the treatment (set from the "Thinking of stopping?" check). */
+export type State = { product: ProductId | null; startDate: string | null; checkins: Record<string, CheckIn>; reviewDate?: string | null };
 
 const KEY = "ontrack:v1";
 const EMPTY: State = { product: null, startDate: null, checkins: {} };
@@ -58,6 +59,9 @@ export const actions = {
   saveCheckIn(date: string, c: CheckIn) {
     const s = read();
     write({ ...s, checkins: { ...s.checkins, [date]: c } });
+  },
+  setReview(date: string | null) {
+    write({ ...read(), reviewDate: date });
   },
   reset() {
     localStorage.removeItem(KEY);
