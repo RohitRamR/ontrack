@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import {
-  MISSED, PRODUCTS, ROUTINE, SOURCES, STAGES, questionsFor, symptomsFor, uses,
+  BRAND_PRODUCTS, MISSED, PRODUCTS, ROUTINE, brandProductsFor, SOURCES, STAGES, questionsFor, symptomsFor, uses,
   type Level, type ProductId, type SourceKey, type Stage,
 } from "@/lib/content";
 import type { AskAnswer } from "@/lib/ask";
@@ -25,6 +25,9 @@ function dosePlan(p: ProductId): Dose[] {
   const pm: Dose = { drug: "minoxidil", title: "Night dose of minoxidil", hint: "On a dry scalp. Wash your fingertips afterwards." };
   return p === "minoxidil" ? [am, pm] : p === "finasteride" ? [tab] : [am, tab, pm];
 }
+
+/** Name of the brand product the user said they use, if any (never a recommendation). */
+const myProduct = (s: State) => BRAND_PRODUCTS.find((b) => b.id === s.brandProduct)?.name ?? null;
 
 const C = {
   ink: "text-[#1F2A24]",
@@ -138,10 +141,7 @@ const levelStyle: Record<Level, { chip: string; label: string; box: string; dot:
 /* ---------------- onboarding ---------------- */
 
 function Onboarding() {
-  const [product, setProduct] = useState<ProductId | null>(null);
-  const [start, setStart] = useState(today());
   const [step, setStep] = useState(0);
-  const max = today();
 
   if (step === 0)
     return (
@@ -170,35 +170,168 @@ function Onboarding() {
       </div>
     );
 
+  return <SetupPlan />;
+}
+
+type Mode = "photo" | "type" | "pick";
+
+/** Shrinks a photo in the browser before upload (max 1280 px, JPEG), so it is small and fast. */
+async function shrinkPhoto(file: File): Promise<{ image: string; mime: string }> {
+  const bmp = await createImageBitmap(file);
+  const scale = Math.min(1, 1280 / Math.max(bmp.width, bmp.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(bmp.width * scale);
+  canvas.height = Math.round(bmp.height * scale);
+  canvas.getContext("2d")!.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+  return { image: canvas.toDataURL("image/jpeg", 0.82).split(",")[1], mime: "image/jpeg" };
+}
+
+function SetupPlan() {
+  const [mode, setMode] = useState<Mode>(AI_ENABLED ? "photo" : "pick");
+  const [product, setProduct] = useState<ProductId | null>(null);
+  const [brandPick, setBrandPick] = useState<string | null>(null);
+  const [found, setFound] = useState<{ name: string; sure: boolean } | null>(null);
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [start, setStart] = useState(today());
+  const max = today();
+  const brandList = product ? brandProductsFor(product) : [];
+
+  async function identify(body: object) {
+    setBusy(true); setErr(null); setFound(null);
+    try {
+      const r = await fetch(`${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}/api/identify`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+      });
+      const d = await r.json();
+      if (!r.ok || d.error) { setErr(d.error ?? "Couldn’t recognise it. Please pick from the list."); setMode("pick"); return; }
+      if (!d.treatment) { setErr("We couldn’t tell if that’s minoxidil or finasteride. Please pick below."); setMode("pick"); return; }
+      setProduct(d.treatment);
+      setBrandPick(d.matchedId);
+      setFound({ name: d.productName ?? PRODUCTS.find((p) => p.id === d.treatment)!.label, sure: d.confidence === "high" });
+    } catch {
+      setErr("No connection. Please pick from the list."); setMode("pick");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onPhoto(file?: File) {
+    if (!file) return;
+    try {
+      await identify(await shrinkPhoto(file));
+    } catch {
+      setErr("That photo couldn’t be opened. Try a JPG or PNG, or pick from the list."); setMode("pick");
+    }
+  }
+
+  const plan = product ? dosePlan(product) : [];
+  const review = product && start ? reviewTarget({ product, startDate: start, checkins: {} }) : null;
+
+  function begin() {
+    if (!product) return;
+    actions.setup(product, start, brandPick);
+    if (review) actions.setReview(review.date);
+  }
+
+  const tabs: [Mode, string][] = AI_ENABLED ? [["photo", "Photo"], ["type", "Type it"], ["pick", "Pick"]] : [["pick", "Pick"]];
+
   return (
     <div className="pt-4">
-      <h2 className="text-xl font-bold">What are you using?</h2>
-      <div className="mt-3 space-y-2">
-        {PRODUCTS.map((p) => (
-          <button
-            key={p.id}
-            onClick={() => setProduct(p.id)}
-            aria-pressed={product === p.id}
-            className={`w-full rounded-2xl border p-4 text-left transition ${product === p.id ? "border-[#1F2A24] bg-white ring-1 ring-[#1F2A24]" : "border-[#ECE6DC] bg-white"}`}
-          >
-            <div className="text-sm font-semibold">{p.label}</div>
-            <div className={`text-xs ${C.muted}`}>{p.hint}</div>
-          </button>
-        ))}
+      <h2 className="text-xl font-bold">Add your treatment</h2>
+      <p className={`text-xs ${C.muted}`}>We’ll build your daily plan from it. Photos are only used to read the label and aren’t saved.</p>
+
+      {tabs.length > 1 && (
+        <div role="tablist" className="mt-3 flex gap-1 rounded-full bg-[#EFEAE2] p-1">
+          {tabs.map(([m, label]) => (
+            <button key={m} role="tab" aria-selected={mode === m} onClick={() => { setMode(m); setErr(null); }}
+              className={`h-10 flex-1 rounded-full text-sm font-semibold ${mode === m ? "bg-white shadow-sm" : "text-[#6B706A]"}`}>
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+
+      <div className="mt-3">
+        {mode === "photo" && (
+          <label className={`flex min-h-32 cursor-pointer flex-col items-center justify-center rounded-3xl border-2 border-dashed border-[#D9D2C6] bg-white p-5 text-center ${busy ? "opacity-60" : ""}`}>
+            <span className="text-base font-bold">{busy ? "Reading the label…" : "Take or upload a photo"}</span>
+            <span className={`mt-1 text-xs ${C.muted}`}>Of the bottle, box or strip. Make sure the name is readable.</span>
+            <input type="file" accept="image/*" capture="environment" className="sr-only" disabled={busy}
+              onChange={(e) => { onPhoto(e.target.files?.[0]); e.target.value = ""; }} />
+          </label>
+        )}
+
+        {mode === "type" && (
+          <form onSubmit={(e) => { e.preventDefault(); if (text.trim()) identify({ text }); }}>
+            <textarea value={text} onChange={(e) => setText(e.target.value)} maxLength={300} rows={2}
+              placeholder="e.g. Minoxidil 5% serum, or “main roz ek finasteride goli leta hoon”"
+              className="w-full rounded-2xl border border-[#ECE6DC] bg-white p-3.5 text-sm" />
+            <button disabled={busy || !text.trim()} className={`${C.primary} mt-2 h-12 w-full text-sm`}>
+              {busy ? "Finding it…" : "Find my treatment"}
+            </button>
+          </form>
+        )}
+
+        {mode === "pick" && (
+          <div className="space-y-2">
+            {PRODUCTS.map((p) => (
+              <button key={p.id} onClick={() => { setProduct(p.id); setBrandPick(null); setFound(null); }} aria-pressed={product === p.id}
+                className={`w-full rounded-2xl border p-4 text-left transition ${product === p.id ? "border-[#1F2A24] bg-white ring-1 ring-[#1F2A24]" : "border-[#ECE6DC] bg-white"}`}>
+                <div className="text-sm font-semibold">{p.label}</div>
+                <div className={`text-xs ${C.muted}`}>{p.hint}</div>
+              </button>
+            ))}
+            {brandList.length > 0 && (
+              <div className="pt-2">
+                <p className="text-sm font-semibold">Which product is it? <span className={`font-normal ${C.muted}`}>(optional)</span></p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {[...brandList.map((b) => ({ id: b.id, name: b.name })), { id: "", name: "Another brand / not sure" }].map((b) => (
+                    <button key={b.id || "none"} onClick={() => setBrandPick(b.id || null)} aria-pressed={(brandPick ?? "") === b.id}
+                      className={`rounded-full px-4 py-2.5 text-sm ${(brandPick ?? "") === b.id ? "bg-[#1F2A24] font-semibold text-white" : "border border-[#E6E0D6] bg-white font-medium"}`}>
+                      {b.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+        {err && <p role="alert" className="mt-2 text-sm text-[#9A4A2A]">{err}</p>}
       </div>
-      <label className="mt-7 block text-xl font-bold" htmlFor="start">When did you start?</label>
-      <p className={`text-xs ${C.muted}`}>Pick today if you are starting now. An estimate is fine.</p>
-      <input
-        id="start" type="date" value={start} max={max}
-        onChange={(e) => setStart(e.target.value)}
-        className="mt-2 w-full rounded-2xl border border-[#ECE6DC] bg-white p-3.5"
-      />
-      <button
-        disabled={!product || !start || start > max}
-        onClick={() => product && actions.setup(product, start)}
-        className={`${C.primary} mt-8 h-14 w-full text-base`}
-      >
-        Show my timeline
+
+      {found && (
+        <div className="mt-3 rounded-2xl bg-[#E4EEE6] p-4" aria-live="polite">
+          <p className="text-xs font-semibold text-[#3D6B52]">Found</p>
+          <p className="font-bold">{found.name}</p>
+          {found.name !== PRODUCTS.find((p) => p.id === product)?.label && <p className="text-sm">{PRODUCTS.find((p) => p.id === product)?.label}</p>}
+          {!found.sure && <p className={`mt-1 text-xs ${C.muted}`}>Not fully sure — check this is right, or switch to Pick.</p>}
+        </div>
+      )}
+
+      {product && (
+        <>
+          <label className="mt-6 block text-lg font-bold" htmlFor="start">When did you start?</label>
+          <p className={`text-xs ${C.muted}`}>Pick today if you are starting now. An estimate is fine.</p>
+          <input id="start" type="date" value={start} max={max} onChange={(e) => setStart(e.target.value)}
+            className="mt-2 w-full rounded-2xl border border-[#ECE6DC] bg-white p-3.5" />
+
+          <section className={`${C.card} mt-5`} aria-label="Your plan">
+            <p className="text-xs font-semibold text-[#3D6B52]">Your plan, made for you</p>
+            <ul className="mt-2 space-y-1.5 text-sm">
+              {plan.map((d) => <li key={d.title}>• {d.title} <span className={C.muted}>— {d.hint}</span></li>)}
+              {review && <li>• Review day <b>{fmtDate(review.date)}</b> <span className={C.muted}>({review.label} in, the first fair point to judge it)</span></li>}
+            </ul>
+            <p className={`mt-2 text-xs ${C.muted}`}>
+              Based on {plan.some((d) => d.drug === "minoxidil") ? "MedlinePlus" : ""}{plan.some((d) => d.drug === "minoxidil") && plan.some((d) => d.drug === "finasteride") ? " and " : ""}{plan.some((d) => d.drug === "finasteride") ? "NHS" : ""} guidance. If your doctor told you something different, follow your doctor.
+            </p>
+          </section>
+        </>
+      )}
+
+      <button disabled={!product || !start || start > max} onClick={begin} className={`${C.primary} mt-5 h-14 w-full text-base`}>
+        Start my plan
       </button>
     </div>
   );
@@ -260,6 +393,7 @@ function Today({ s, go }: { s: State; go: (v: View, f?: HelpFocus) => void }) {
           <span className="text-[13px] font-semibold text-[#3D6B52]">Up next · {taken} of {need} done today</span>
           <p className="mt-2 max-w-[240px] text-[22px] font-bold leading-tight">{next.title}</p>
           <p className="mt-1.5 max-w-[270px] text-sm leading-relaxed text-[#4A524C]">{next.hint}</p>
+          {myProduct(s) && <p className="mt-1 text-xs font-semibold text-[#3D6B52]">Your product: {myProduct(s)}</p>}
 
           {missed ? (
             <div className="mt-4 rounded-2xl bg-white/80 p-4">
@@ -704,7 +838,7 @@ function AskBox({ s }: { s: State }) {
       const r = await fetch(`${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}/api/ask`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ question, product: s.product, week }),
+        body: JSON.stringify({ question, product: s.product, week, brandProduct: myProduct(s) }),
       });
       const data = await r.json();
       if (!r.ok || data.error) setErr(data.error ?? "Something went wrong. Please try again.");

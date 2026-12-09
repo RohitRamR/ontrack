@@ -1,6 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { ANSWER_SCHEMA, SYSTEM_PROMPT, contextLine, redFlag, type AskAnswer } from "@/lib/ask";
-import { SOURCES, type Level, type ProductId, type SourceKey } from "@/lib/content";
+import { BRAND_PRODUCTS, SOURCES, type Level, type ProductId, type SourceKey } from "@/lib/content";
 
 /**
  * POST /api/ask  { question, product, week }  ->  AskAnswer
@@ -134,7 +134,7 @@ async function askClaude(userText: string): Promise<AskAnswer> {
 }
 
 export async function POST(req: Request) {
-  let body: { question?: unknown; product?: unknown; week?: unknown };
+  let body: { question?: unknown; product?: unknown; week?: unknown; brandProduct?: unknown };
   try {
     body = await req.json();
   } catch {
@@ -154,7 +154,8 @@ export async function POST(req: Request) {
   const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
   if (limited(ip)) return json({ error: "That’s a lot of questions in an hour — please try again later." }, 429);
 
-  const userText = `${contextLine(product, week)}\n\nQuestion: ${question}`;
+  const brandProduct = BRAND_PRODUCTS.find((b) => b.name === body.brandProduct)?.name ?? null;
+  const userText = `${contextLine(product, week, brandProduct)}\n\nQuestion: ${question}`;
   try {
     return json(which === "gemini" ? await askGemini(userText) : await askClaude(userText));
   } catch (e) {

@@ -143,3 +143,19 @@ export const QUESTIONS: Question[] = [
 ];
 
 export const questionsFor = (p: ProductId) => QUESTIONS.filter((q) => q.drug === "any" || uses(p, q.drug));
+
+/**
+ * Brand-aware mode. OnTrack is an independent project; product names are used only so people can
+ * say what THEY already use. The app never recommends, compares or sells products.
+ * Fill BRAND_PRODUCTS only from the brand's own public product pages (names and what each contains).
+ * While the list is empty, the product picker is hidden.
+ */
+export const BRAND = {
+  name: "Man Matters",
+  /** The brand's own doctor-consultation page, if confirmed from its site; null hides the link. */
+  consultUrl: null as string | null,
+};
+
+export type BrandProduct = { id: string; name: string; contains: ProductId };
+export const BRAND_PRODUCTS: BrandProduct[] = [];
+export const brandProductsFor = (p: ProductId) => BRAND_PRODUCTS.filter((x) => x.contains === p || p === "both");

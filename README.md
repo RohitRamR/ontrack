@@ -65,6 +65,16 @@ There are three tabs, built around what someone on treatment does each day.
 - **Shortcuts for the two moments people quit:** *Noticed something?* and *Thinking of stopping?*
 - **Edit today's log:** correct the dose count or add a private note.
 
+### Add your treatment: photo, type it, or pick
+Setup takes one step. The user can:
+- **Take or upload a photo** of the bottle, box or strip. Gemini reads the label and works out whether it's minoxidil, finasteride or both. The photo is shrunk in the browser, sent only for that one request, and never stored.
+- **Type it** in any language, e.g. "Minoxidil 5% serum" or "main roz ek finasteride goli leta hoon".
+- **Pick** from the list (always available, and the only option on the no-AI copy).
+
+OnTrack then **builds the plan automatically**: the daily doses, the review day at the first fair point to judge it (minoxidil 4 months, finasteride 6 months), and the stage timeline. The plan always comes from the sourced rules in `lib/content.ts`, never from the AI. The AI only identifies which treatment it is. Unrecognised products (shampoo, biotin, an unreadable photo) fall back to Pick.
+
+**Brand-aware, never selling.** Products from the brand list (`BRAND_PRODUCTS` in `lib/content.ts`, filled only from the brand's own public product pages) are shown by name in the plan and in AI answers. Other brands are recognised by ingredient but never named, and the AI is told never to recommend, compare or suggest buying any product.
+
 ### Thinking of stopping? (the moment most apps miss)
 Other hair-care apps and trackers focus on reminders, photos or reordering. OnTrack steps in at the moment people actually quit:
 - Shows **where you really are**: your week, the point where the sources say the treatment can fairly be judged (minoxidil 4 months, then 1 year; finasteride 6 months), and your own dose % over the last 4 weeks.
