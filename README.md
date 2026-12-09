@@ -6,6 +6,7 @@ Built for the **Mosaic Wellness Fellowship Builder Challenge** (Part 2) by Rohit
 An independent student project, **not affiliated with or endorsed by Mosaic Wellness or any of its brands. Not medical advice.**
 
 - **Live (static, no AI):** https://rohitramr.github.io/ontrack/
+- **Research tool behind it:** https://github.com/RohitRamR/insightlab
 - **Live with AI:** see [Deploy with AI on Vercel](#deploy-with-ai-on-vercel). The Vercel link goes here once it's deployed.
 
 ---
@@ -50,7 +51,7 @@ Before building, I made a separate tool, **InsightLab**, to find a problem worth
 
 The highest-scoring opportunities were *result expectations*, *delivery alerts* and *a treatment companion that answers unanswered questions*. OnTrack combines the first and third.
 
-InsightLab isn't in this repository. It's an internal analysis tool that holds collected third-party text, so it's shown through screenshots in the Part 1 document and the demo video.
+InsightLab's code is public at **[RohitRamR/insightlab](https://github.com/RohitRamR/insightlab)**. The collected reviews and comments aren't published, only the tool and clearly-labelled synthetic sample data. Screenshots of the real run are in the Part 1 document and the demo video.
 
 ## 3. What the app does
 
