@@ -7,26 +7,49 @@ import {
 } from "@/lib/content";
 import { actions, addDays, daysBetween, fromKey, today, useAppState, type CheckIn, type State } from "@/lib/store";
 
-type Tab = "today" | "checkin" | "progress" | "ask";
+type Tab = "today" | "progress" | "help";
+type View = Tab | "log";
+type HelpFocus = "symptom" | "noresult" | null;
 const DRUGS = ["minoxidil", "finasteride"] as const;
 type Drug = (typeof DRUGS)[number];
 
 const perDay = (p: ProductId) => DRUGS.filter((d) => uses(p, d)).reduce((n, d) => n + ROUTINE[d].perDay, 0);
 const drugName: Record<Drug, string> = { minoxidil: "Minoxidil", finasteride: "Finasteride" };
 
+/** The day's doses in order, so "Up next" can always show one thing to do. */
+type Dose = { drug: Drug; title: string; hint: string };
+function dosePlan(p: ProductId): Dose[] {
+  const am: Dose = { drug: "minoxidil", title: "Morning dose of minoxidil", hint: "On a dry scalp and dry hair." };
+  const tab: Dose = { drug: "finasteride", title: "Finasteride tablet", hint: "One tablet, at about the same time each day." };
+  const pm: Dose = { drug: "minoxidil", title: "Night dose of minoxidil", hint: "On a dry scalp. Wash your fingertips afterwards." };
+  return p === "minoxidil" ? [am, pm] : p === "finasteride" ? [tab] : [am, tab, pm];
+}
+
+const C = {
+  ink: "text-[#1F2A24]",
+  muted: "text-[#6B706A]",
+  card: "mb-3 rounded-3xl border border-[#F0EBE3] bg-white p-5",
+  primary: "rounded-full bg-[#1F2A24] font-bold text-white transition active:scale-[0.98] disabled:opacity-40",
+  ghost: "rounded-full border border-[#1F2A24] font-bold text-[#1F2A24] transition active:scale-[0.98]",
+};
+
 export default function OnTrack() {
   const state = useAppState();
-  const [tab, setTab] = useState<Tab>("today");
+  const [view, setView] = useState<View>("today");
+  const [focus, setFocus] = useState<HelpFocus>(null);
 
-  if (!state) return <Shell><div className="p-8 text-center text-sm text-stone-500">Loading…</div></Shell>;
+  if (!state) return <Shell><div className={`p-8 text-center text-sm ${C.muted}`}>Loading…</div></Shell>;
   if (!state.product || !state.startDate) return <Shell><Onboarding /></Shell>;
 
+  const go = (v: View, f: HelpFocus = null) => { setFocus(f); setView(v); window.scrollTo({ top: 0 }); };
+  const tab: Tab = view === "log" ? "today" : view;
+
   return (
-    <Shell tab={tab} onTab={setTab}>
-      {tab === "today" && <Today s={state} go={setTab} />}
-      {tab === "checkin" && <CheckInView s={state} done={() => setTab("today")} />}
-      {tab === "progress" && <Progress s={state} />}
-      {tab === "ask" && <Ask s={state} />}
+    <Shell tab={tab} onTab={(t) => go(t)}>
+      {view === "today" && <Today s={state} go={go} />}
+      {view === "log" && <LogView s={state} done={() => go("today")} />}
+      {view === "progress" && <Progress s={state} />}
+      {view === "help" && <Help key={focus ?? "none"} s={state} focus={focus} />}
     </Shell>
   );
 }
@@ -34,40 +57,36 @@ export default function OnTrack() {
 /* ---------------- layout ---------------- */
 
 function Shell({ children, tab, onTab }: { children: React.ReactNode; tab?: Tab; onTab?: (t: Tab) => void }) {
-  const tabs: { id: Tab; label: string; icon: string }[] = [
-    { id: "today", label: "Today", icon: "◉" },
-    { id: "checkin", label: "Check in", icon: "✓" },
-    { id: "progress", label: "Progress", icon: "▦" },
-    { id: "ask", label: "Is this normal?", icon: "?" },
+  const tabs: { id: Tab; label: string }[] = [
+    { id: "today", label: "Today" },
+    { id: "progress", label: "Progress" },
+    { id: "help", label: "Help" },
   ];
   return (
-    <div className="mx-auto flex min-h-dvh w-full max-w-md flex-col bg-stone-50">
-      <header className="flex items-center justify-between px-5 pt-5 pb-3">
+    <div className={`mx-auto flex min-h-dvh w-full max-w-md flex-col bg-[#FAF7F2] ${C.ink}`}>
+      <header className="flex items-center justify-between px-5 pt-5 pb-2">
         <div className="flex items-center gap-2">
-          <span className="grid h-8 w-8 place-items-center rounded-lg bg-teal-700 text-sm font-bold text-white">OT</span>
-          <div>
-            <div className="text-base font-semibold leading-tight text-stone-900">OnTrack</div>
-            <div className="text-[11px] leading-tight text-stone-500">Your hair-treatment companion</div>
-          </div>
+          <Leaf className="h-6 w-6" />
+          <span className="text-[15px] font-bold tracking-tight">OnTrack</span>
         </div>
-        <span className="rounded-full bg-stone-200 px-2 py-0.5 text-[10px] text-stone-600">Saved on this device only</span>
+        <span className={`rounded-full border border-[#ECE6DC] bg-white px-2.5 py-1 text-[11px] ${C.muted}`}>Saved on this device only</span>
       </header>
-      <main className="flex-1 px-4 pb-28">{children}</main>
-      <footer className="px-5 pb-28 text-[11px] leading-relaxed text-stone-500">
+      <main className="flex-1 px-5 pb-4">{children}</main>
+      <footer className={`px-6 pb-32 text-[11px] leading-relaxed ${C.muted}`}>
         Not medical advice. OnTrack shows general information from public health sources (linked on each answer) and
         does not replace your doctor. An independent student project, not affiliated with or endorsed by any brand.
       </footer>
       {tab && onTab && (
-        <nav className="fixed inset-x-0 bottom-0 z-10 border-t border-stone-200 bg-white/95 backdrop-blur">
-          <div className="mx-auto grid max-w-md grid-cols-4">
+        <nav className="fixed inset-x-0 bottom-4 z-10 px-4">
+          <div className="mx-auto grid h-16 max-w-sm grid-cols-3 rounded-full border border-[#ECE6DC] bg-white/95 shadow-[0_8px_24px_rgba(31,42,36,0.08)] backdrop-blur">
             {tabs.map((t) => (
               <button
                 key={t.id}
-                onClick={() => { onTab(t.id); window.scrollTo({ top: 0 }); }}
-                className={`flex flex-col items-center gap-0.5 py-2.5 text-[11px] ${tab === t.id ? "font-semibold text-teal-700" : "text-stone-500"}`}
+                onClick={() => onTab(t.id)}
+                className={`flex items-center justify-center gap-1.5 text-[13px] ${tab === t.id ? "font-bold" : `font-medium ${C.muted}`}`}
                 aria-current={tab === t.id ? "page" : undefined}
               >
-                <span className="text-lg leading-none">{t.icon}</span>
+                {tab === t.id && <span className="h-2 w-2 rounded-full bg-[#7FA88E]" />}
                 {t.label}
               </button>
             ))}
@@ -78,30 +97,39 @@ function Shell({ children, tab, onTab }: { children: React.ReactNode; tab?: Tab;
   );
 }
 
+function Leaf({ className = "" }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
+      <path d="M12 21v-8" stroke="#2F5D46" strokeWidth="2" strokeLinecap="round" />
+      <path d="M12 14c-1-5-6-6-8-3 2 4 6 4 8 3zM12 12c1-5 6-6 8-3-2 4-6 4-8 3z" fill="#B9D3BF" stroke="#2F5D46" strokeWidth="1.6" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
 function Card({ children, className = "" }: { children: React.ReactNode; className?: string }) {
-  return <section className={`mb-3 rounded-2xl border border-stone-200 bg-white p-4 shadow-sm ${className}`}>{children}</section>;
+  return <section className={`${C.card} ${className}`}>{children}</section>;
 }
 
 function Source({ k }: { k: SourceKey | SourceKey[] | null }) {
-  if (!k) return <p className="mt-2 text-[11px] text-stone-400">Not covered by our sources — ask a doctor.</p>;
+  if (!k) return <p className={`mt-2 text-[11px] ${C.muted}`}>Not covered by our sources — ask a doctor.</p>;
   const keys = Array.isArray(k) ? k : [k];
   return (
-    <p className="mt-2 text-[11px] text-stone-400">
+    <p className={`mt-2 text-[11px] ${C.muted}`}>
       Source:{" "}
       {keys.map((x, i) => (
         <span key={x}>
           {i > 0 && " · "}
-          <a className="underline hover:text-teal-700" href={SOURCES[x].url} target="_blank" rel="noreferrer">{SOURCES[x].name}</a>
+          <a className="underline hover:text-[#2F5D46]" href={SOURCES[x].url} target="_blank" rel="noreferrer">{SOURCES[x].name}</a>
         </span>
       ))}
     </p>
   );
 }
 
-const levelStyle: Record<Level, { chip: string; label: string; box: string }> = {
-  ok: { chip: "bg-emerald-100 text-emerald-800", label: "Common / expected", box: "border-emerald-200 bg-emerald-50" },
-  doctor: { chip: "bg-amber-100 text-amber-800", label: "Talk to a doctor", box: "border-amber-200 bg-amber-50" },
-  urgent: { chip: "bg-red-100 text-red-800", label: "Get help now", box: "border-red-300 bg-red-50" },
+const levelStyle: Record<Level, { chip: string; label: string; box: string; dot: string }> = {
+  ok: { chip: "bg-white/70 text-[#2F5D46]", label: "Common", box: "bg-[#E4EEE6]", dot: "bg-[#7FA88E]" },
+  doctor: { chip: "bg-white/70 text-[#9A4A1F]", label: "Mention to your doctor", box: "bg-[#FDEBDD]", dot: "bg-[#E8A57E]" },
+  urgent: { chip: "bg-white/80 text-[#9B2C1F]", label: "Get help now", box: "bg-[#FBE2DE]", dot: "bg-[#D9695A]" },
 };
 
 /* ---------------- onboarding ---------------- */
@@ -115,47 +143,57 @@ function Onboarding() {
   if (step === 0)
     return (
       <div className="pt-6">
-        <h1 className="text-2xl font-semibold leading-snug text-stone-900">Hair treatments are slow. Not knowing what’s normal makes people quit.</h1>
-        <p className="mt-3 text-sm leading-relaxed text-stone-600">
-          OnTrack tells you where you are on your treatment timeline, what to expect this week, and which side effects are
-          common versus a reason to call a doctor — all from public health sources.
-        </p>
-        <ul className="mt-5 space-y-2 text-sm text-stone-700">
-          <li>◉ Your week-by-week timeline</li>
-          <li>✓ A 10-second daily check-in</li>
-          <li>? Straight answers to “is this normal?”</li>
-          <li>🔒 No sign-up. Nothing leaves your phone.</li>
+        <div className="relative overflow-hidden rounded-[28px] bg-[#E4EEE6] p-6">
+          <Leaf className="absolute -right-3 -top-2 h-28 w-28 opacity-70" />
+          <h1 className="max-w-[260px] text-[26px] font-bold leading-tight tracking-tight">Hair treatments are slow. We’ll help you stick with it.</h1>
+          <p className="mt-3 text-sm leading-relaxed text-[#3A423C]">
+            Know where you are on your timeline, tick off each dose, and find out what’s common and what’s worth a call to
+            your doctor — all from public health sources.
+          </p>
+        </div>
+        <ul className="mt-5 space-y-3 text-sm">
+          {[
+            ["#E4EEE6", "One thing to do next, every day"],
+            ["#FDEBDD", "Straight answers when something feels off"],
+            ["#EEF0FA", "No sign-up. Nothing leaves your phone."],
+          ].map(([bg, t]) => (
+            <li key={t} className="flex items-center gap-3">
+              <span className="h-8 w-8 shrink-0 rounded-xl" style={{ background: bg }} />
+              {t}
+            </li>
+          ))}
         </ul>
-        <button onClick={() => setStep(1)} className="mt-8 w-full rounded-xl bg-teal-700 py-3 font-semibold text-white">Get started</button>
+        <button onClick={() => setStep(1)} className={`${C.primary} mt-8 h-14 w-full text-base`}>Get started</button>
       </div>
     );
 
   return (
     <div className="pt-4">
-      <h2 className="text-lg font-semibold text-stone-900">What are you using?</h2>
+      <h2 className="text-xl font-bold">What are you using?</h2>
       <div className="mt-3 space-y-2">
         {PRODUCTS.map((p) => (
           <button
             key={p.id}
             onClick={() => setProduct(p.id)}
-            className={`w-full rounded-xl border p-3 text-left ${product === p.id ? "border-teal-600 bg-teal-50 ring-1 ring-teal-600" : "border-stone-200 bg-white"}`}
+            aria-pressed={product === p.id}
+            className={`w-full rounded-2xl border p-4 text-left transition ${product === p.id ? "border-[#1F2A24] bg-white ring-1 ring-[#1F2A24]" : "border-[#ECE6DC] bg-white"}`}
           >
-            <div className="text-sm font-medium text-stone-900">{p.label}</div>
-            <div className="text-xs text-stone-500">{p.hint}</div>
+            <div className="text-sm font-semibold">{p.label}</div>
+            <div className={`text-xs ${C.muted}`}>{p.hint}</div>
           </button>
         ))}
       </div>
-      <label className="mt-6 block text-lg font-semibold text-stone-900" htmlFor="start">When did you start?</label>
-      <p className="text-xs text-stone-500">Pick today if you are starting now. An estimate is fine.</p>
+      <label className="mt-7 block text-xl font-bold" htmlFor="start">When did you start?</label>
+      <p className={`text-xs ${C.muted}`}>Pick today if you are starting now. An estimate is fine.</p>
       <input
         id="start" type="date" value={start} max={max}
         onChange={(e) => setStart(e.target.value)}
-        className="mt-2 w-full rounded-xl border border-stone-300 bg-white p-3 text-stone-900"
+        className="mt-2 w-full rounded-2xl border border-[#ECE6DC] bg-white p-3.5"
       />
       <button
         disabled={!product || !start || start > max}
         onClick={() => product && actions.setup(product, start)}
-        className="mt-8 w-full rounded-xl bg-teal-700 py-3 font-semibold text-white disabled:opacity-40"
+        className={`${C.primary} mt-8 h-14 w-full text-base`}
       >
         Show my timeline
       </button>
@@ -169,84 +207,143 @@ function stageAt(stages: Stage[], week: number) {
   return stages.find((s) => week >= s.fromWeek && (s.toWeek === null || week < s.toWeek)) ?? stages[stages.length - 1];
 }
 
-function Today({ s, go }: { s: State; go: (t: Tab) => void }) {
+function greeting() {
+  const h = new Date().getHours();
+  return h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening";
+}
+
+function Today({ s, go }: { s: State; go: (v: View, f?: HelpFocus) => void }) {
   const t = today();
   const day = daysBetween(s.startDate!, t) + 1;
   const week = Math.floor((day - 1) / 7);
   const ci = s.checkins[t];
-  const need = perDay(s.product!);
+  const plan = dosePlan(s.product!);
+  const need = plan.length;
+  const taken = Math.min(ci?.doses ?? 0, need);
+  const handled = Math.min(taken + (ci?.skipped ?? 0), need);
+  const next = plan[handled];
+  const [missed, setMissed] = useState(false);
+  const st = streak(s);
+  const anyLogged = Object.keys(s.checkins).length > 0;
   const urgent = ci?.symptoms.map((id) => symptomsFor(s.product!).find((x) => x.id === id)).filter((x) => x?.level === "urgent") ?? [];
+
+  const update = (patch: Partial<CheckIn>) => {
+    const base: CheckIn = ci ?? { doses: 0, symptoms: [] };
+    actions.saveCheckIn(t, { ...base, ...patch });
+    setMissed(false);
+  };
+
+  const headline = taken >= need ? "All done for today" : st > 0 || taken > 0 ? "You’re right on track" : anyLogged ? "Welcome back" : "Let’s start today";
 
   return (
     <>
       {urgent.length > 0 && (
-        <Card className="border-red-300 bg-red-50">
-          <div className="text-sm font-semibold text-red-800">You logged a symptom that needs a doctor now</div>
-          <p className="mt-1 text-sm text-red-800">{urgent[0]!.advice}</p>
-        </Card>
+        <section className="mb-3 rounded-3xl bg-[#FBE2DE] p-5">
+          <div className="text-sm font-bold text-[#9B2C1F]">You logged something that needs a doctor now</div>
+          <p className="mt-1 text-sm text-[#5A2019]">{urgent[0]!.advice}</p>
+        </section>
       )}
 
-      <Card className="bg-gradient-to-br from-teal-700 to-teal-900 text-white">
-        <div className="text-xs uppercase tracking-wide text-teal-100">Your journey</div>
-        <div className="mt-1 text-3xl font-semibold">Week {week + 1}</div>
-        <div className="text-sm text-teal-100">Day {day} since you started · {streak(s)} day streak</div>
-      </Card>
+      <p className={`mt-2 text-sm font-medium ${C.muted}`}>{greeting()}</p>
+      <h1 className="mt-1 text-[28px] font-bold leading-tight tracking-tight">{headline}</h1>
+      <div className="mt-3 flex gap-2">
+        <Pill>Week {week + 1}</Pill>
+        <Pill>{st} day streak</Pill>
+      </div>
 
-      <Card>
-        <div className="flex items-center justify-between">
-          <h3 className="font-semibold text-stone-900">Today’s routine</h3>
-          <span className="text-xs text-stone-500">{ci ? `${Math.min(ci.doses, need)}/${need} done` : `0/${need} done`}</span>
-        </div>
-        {DRUGS.filter((d) => uses(s.product!, d)).map((d) => (
-          <p key={d} className="mt-2 text-sm text-stone-700"><b>{drugName[d]}:</b> {ROUTINE[d].text}</p>
-        ))}
-        <button onClick={() => go("checkin")} className="mt-3 w-full rounded-xl bg-teal-700 py-2.5 text-sm font-semibold text-white">
-          {ci ? "Update today’s check-in" : "Check in for today"}
+      {next ? (
+        <section className="relative mt-5 mb-3 overflow-hidden rounded-[28px] bg-[#E4EEE6] p-5">
+          <Leaf className="pointer-events-none absolute -right-2 -top-1 h-24 w-24 opacity-60" />
+          <span className="text-[13px] font-semibold text-[#3D6B52]">Up next · {taken} of {need} done today</span>
+          <p className="mt-2 max-w-[240px] text-[22px] font-bold leading-tight">{next.title}</p>
+          <p className="mt-1.5 max-w-[270px] text-sm leading-relaxed text-[#4A524C]">{next.hint}</p>
+
+          {missed ? (
+            <div className="mt-4 rounded-2xl bg-white/80 p-4">
+              <p className="text-sm leading-relaxed">{MISSED[next.drug].text}</p>
+              <Source k={MISSED[next.drug].source} />
+              <div className="mt-3 flex gap-2">
+                <button onClick={() => update({ skipped: (ci?.skipped ?? 0) + 1 })} className={`${C.primary} h-11 flex-1 text-sm`}>Skip this one</button>
+                <button onClick={() => update({ doses: taken + 1 })} className="h-11 rounded-full bg-white px-4 text-sm font-semibold">I’ve taken it now</button>
+              </div>
+            </div>
+          ) : (
+            <div className="mt-5 flex gap-2.5">
+              <button onClick={() => update({ doses: taken + 1 })} className={`${C.primary} h-12 flex-1 text-[15px]`}>Mark as done</button>
+              <button onClick={() => setMissed(true)} className="h-12 rounded-full bg-white/70 px-5 text-[15px] font-semibold">I missed it</button>
+            </div>
+          )}
+        </section>
+      ) : (
+        <section className="mt-5 mb-3 rounded-[28px] bg-[#E4EEE6] p-5">
+          <span className="text-[13px] font-semibold text-[#3D6B52]">{taken} of {need} done today</span>
+          <p className="mt-2 text-[22px] font-bold leading-tight">{taken >= need ? "Nice — that’s everything for today." : "Today is handled."}</p>
+          <p className="mt-1.5 text-sm leading-relaxed text-[#4A524C]">See you tomorrow. Consistency is what makes these treatments work.</p>
+        </section>
+      )}
+      <button onClick={() => go("log")} className="mb-4 ml-1 text-[13px] font-semibold text-[#2F5D46] underline-offset-2 hover:underline">
+        Edit today’s log
+      </button>
+
+      {DRUGS.filter((d) => uses(s.product!, d)).map((d) => <Journey key={d} drug={d} week={week} showName={s.product === "both"} />)}
+
+      <div className="grid grid-cols-2 gap-2.5">
+        <button onClick={() => go("help", "symptom")} className="flex min-h-[112px] flex-col justify-between rounded-3xl bg-[#FDEBDD] p-4 text-left">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#B5562A" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 21s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 11c0 5.6-7 10-7 10z" /></svg>
+          <span><span className="block text-[15px] font-bold">Noticed something?</span><span className="mt-0.5 block text-xs text-[#5C524A]">Itch, shedding, more</span></span>
         </button>
-      </Card>
-
-      {DRUGS.filter((d) => uses(s.product!, d)).map((d) => <Timeline key={d} drug={d} week={week} />)}
-
-      <Card>
-        <h3 className="font-semibold text-stone-900">Missed a dose?</h3>
-        {DRUGS.filter((d) => uses(s.product!, d)).map((d) => (
-          <div key={d} className="mt-2 text-sm text-stone-700">
-            <b>{drugName[d]}:</b> {MISSED[d].text}
-            <Source k={MISSED[d].source} />
-          </div>
-        ))}
-      </Card>
+        <button onClick={() => go("help", "noresult")} className="flex min-h-[112px] flex-col justify-between rounded-3xl bg-[#EEF0FA] p-4 text-left">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#4A55A2" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
+          <span><span className="block text-[15px] font-bold">No results yet?</span><span className="mt-0.5 block text-xs text-[#52566E]">Read this before you stop</span></span>
+        </button>
+      </div>
     </>
   );
 }
 
-function Timeline({ drug, week }: { drug: Drug; week: number }) {
+function Pill({ children }: { children: React.ReactNode }) {
+  return <span className="rounded-full border border-[#ECE6DC] bg-white px-3 py-1.5 text-[13px] font-semibold">{children}</span>;
+}
+
+function Journey({ drug, week, showName }: { drug: Drug; week: number; showName: boolean }) {
   const stages = STAGES[drug];
   const cur = stageAt(stages, week);
-  const lastWeek = stages[stages.length - 1].fromWeek + 8;
-  const pct = Math.min(100, (week / lastWeek) * 100);
+  const firstResults = stages.find((st) => /first results/i.test(st.title)) ?? stages[1];
+  const markMonth = Math.round(firstResults.fromWeek / 4.33);
+  const monthsIn = week / 4.33;
+  const weeksToGo = firstResults.fromWeek - week;
+  const [open, setOpen] = useState(false);
+
   return (
     <Card>
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="text-[15px] font-bold">{showName ? `${drugName[drug]} journey` : "Your journey so far"}</span>
+        <span className={`text-xs ${C.muted}`}>{cur.title}</span>
+      </div>
+      <div className="mt-4 grid grid-cols-12 gap-1" aria-label={`About ${Math.floor(monthsIn)} of 12 months`}>
+        {Array.from({ length: 12 }, (_, i) => {
+          const fill = Math.max(0, Math.min(1, monthsIn - i));
+          return (
+            <span
+              key={i}
+              className={`h-2 rounded ${i === markMonth - 1 && fill < 1 ? "ring-[1.5px] ring-inset ring-[#E8A57E]" : ""}`}
+              style={{ background: fill >= 1 ? "#7FA88E" : fill > 0 ? `linear-gradient(90deg,#7FA88E ${fill * 100}%,#E6E0D6 ${fill * 100}%)` : "#E6E0D6" }}
+            />
+          );
+        })}
+      </div>
+      <div className={`mt-2 flex justify-between text-[11px] ${C.muted}`}>
+        <span>Start</span><span>Month {markMonth}: first changes can show</span><span>1 yr</span>
+      </div>
+      <p className="mt-3 text-sm leading-relaxed text-[#3A423C]">
+        {cur.expect}
+        {weeksToGo > 0 && ` About ${weeksToGo} week${weeksToGo === 1 ? "" : "s"} to month ${markMonth}.`}
+      </p>
+      {open && <p className="mt-2 text-sm leading-relaxed text-[#3A423C]"><b>Tip:</b> {cur.tip}</p>}
       <div className="flex items-center justify-between">
-        <h3 className="font-semibold text-stone-900">{drugName[drug]} timeline</h3>
-        <span className="rounded-full bg-teal-50 px-2 py-0.5 text-xs font-medium text-teal-800">{cur.title}</span>
+        <Source k={cur.source} />
+        <button onClick={() => setOpen(!open)} className="mt-2 text-xs font-semibold text-[#2F5D46]" aria-expanded={open}>{open ? "Hide tip" : "Show tip"}</button>
       </div>
-      <div className="relative mt-4 h-2 rounded-full bg-stone-200">
-        <div className="h-2 rounded-full bg-teal-600" style={{ width: `${pct}%` }} />
-        {stages.slice(1).map((st) => (
-          <span key={st.fromWeek} className="absolute top-[-3px] h-3.5 w-0.5 bg-stone-400" style={{ left: `${(st.fromWeek / lastWeek) * 100}%` }} />
-        ))}
-      </div>
-      <div className="relative mt-1 h-4 text-[10px] text-stone-500">
-        {stages.filter((st, i) => i === 0 || st.fromWeek / lastWeek >= 0.15).map((st) => (
-          <span key={st.fromWeek} className="absolute -translate-x-1/2 first:translate-x-0" style={{ left: `${(st.fromWeek / lastWeek) * 100}%` }}>
-            {st.fromWeek === 0 ? "Start" : st.fromWeek % 52 === 0 ? `${st.fromWeek / 52} yr` : `${Math.round(st.fromWeek / 4.33)} mo`}
-          </span>
-        ))}
-      </div>
-      <p className="mt-3 text-sm text-stone-800"><b>What to expect now:</b> {cur.expect}</p>
-      <p className="mt-2 text-sm text-stone-700"><b>Tip:</b> {cur.tip}</p>
-      <Source k={cur.source} />
     </Card>
   );
 }
@@ -261,108 +358,72 @@ function streak(s: State) {
   return n;
 }
 
-/* ---------------- check-in ---------------- */
+/* ---------------- edit today's log ---------------- */
 
-function CheckInView({ s, done }: { s: State; done: () => void }) {
+function LogView({ s, done }: { s: State; done: () => void }) {
   const t = today();
   const prev = s.checkins[t];
   const need = perDay(s.product!);
-  const [doses, setDoses] = useState(prev?.doses ?? 0);
-  const [sym, setSym] = useState<string[]>(prev?.symptoms ?? []);
+  const [doses, setDoses] = useState(Math.min(prev?.doses ?? 0, need));
   const [note, setNote] = useState(prev?.note ?? "");
-  const [saved, setSaved] = useState(false);
-  const list = symptomsFor(s.product!);
-  const picked = list.filter((x) => sym.includes(x.id));
-  const worst: Level | null = picked.some((x) => x.level === "urgent") ? "urgent" : picked.some((x) => x.level === "doctor") ? "doctor" : picked.length ? "ok" : null;
 
-  const toggle = (id: string) => { setSaved(false); setSym((v) => (v.includes(id) ? v.filter((x) => x !== id) : [...v, id])); };
   const save = () => {
-    const c: CheckIn = { doses, symptoms: sym, ...(note.trim() ? { note: note.trim().slice(0, 280) } : {}) };
+    const c: CheckIn = {
+      doses, symptoms: prev?.symptoms ?? [],
+      skipped: Math.min(prev?.skipped ?? 0, need - doses),
+      ...(note.trim() ? { note: note.trim().slice(0, 280) } : {}),
+    };
     actions.saveCheckIn(t, c);
-    setSaved(true);
+    done();
   };
 
   return (
     <>
+      <div className="mt-2 mb-4 flex items-center gap-3">
+        <BackButton onClick={done} />
+        <span className={`text-sm font-medium ${C.muted}`}>Today’s log</span>
+      </div>
       <Card>
-        <h3 className="font-semibold text-stone-900">How many doses today?</h3>
-        <p className="text-xs text-stone-500">
+        <h3 className="text-[15px] font-bold">Doses taken today</h3>
+        <p className={`text-xs ${C.muted}`}>
           {DRUGS.filter((d) => uses(s.product!, d)).map((d) => `${drugName[d]} ${ROUTINE[d].perDay}×`).join(" + ")} = {need} a day
         </p>
         <div className="mt-3 flex gap-2">
           {Array.from({ length: need + 1 }, (_, i) => (
             <button
               key={i}
-              onClick={() => { setDoses(i); setSaved(false); }}
-              className={`h-11 flex-1 rounded-xl border text-sm font-semibold ${doses === i ? "border-teal-600 bg-teal-600 text-white" : "border-stone-200 bg-white text-stone-700"}`}
+              onClick={() => setDoses(i)}
+              aria-pressed={doses === i}
+              className={`h-12 flex-1 rounded-2xl text-base font-semibold ${doses === i ? "bg-[#1F2A24] text-white" : "border border-[#ECE6DC] bg-white"}`}
             >
               {i}
             </button>
           ))}
         </div>
       </Card>
-
       <Card>
-        <h3 className="font-semibold text-stone-900">Noticed anything?</h3>
-        <p className="text-xs text-stone-500">Tap any that apply. Leave empty if you feel fine.</p>
-        {[
-          { title: "Common with treatment", items: list.filter((x) => x.level === "ok") },
-          { title: "Warning signs", items: list.filter((x) => x.level !== "ok") },
-        ].filter((g) => g.items.length).map((g) => (
-          <div key={g.title} className="mt-3">
-            <div className="mb-1.5 text-[11px] font-medium uppercase tracking-wide text-stone-400">{g.title}</div>
-            <div className="flex flex-wrap gap-2">
-              {g.items.map((x) => (
-                <button
-                  key={x.id}
-                  onClick={() => toggle(x.id)}
-                  aria-pressed={sym.includes(x.id)}
-                  className={`rounded-full border px-3 py-1.5 text-xs ${sym.includes(x.id) ? "border-teal-600 bg-teal-50 font-medium text-teal-800" : "border-stone-200 bg-white text-stone-700"}`}
-                >
-                  {x.label}
-                </button>
-              ))}
-            </div>
-          </div>
-        ))}
-      </Card>
-
-      {worst && (
-        <Card className={levelStyle[worst].box}>
-          <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${levelStyle[worst].chip}`}>{levelStyle[worst].label}</span>
-          {picked
-            .sort((a, b) => rank(b.level) - rank(a.level))
-            .map((x) => (
-              <div key={x.id} className="mt-3 text-sm text-stone-800">
-                <b>{x.label}.</b> {x.advice}
-                <Source k={x.source} />
-              </div>
-            ))}
-        </Card>
-      )}
-
-      <Card>
-        <label htmlFor="note" className="font-semibold text-stone-900">Note to self (optional)</label>
-        <p className="text-xs text-stone-500">Stays on this device. Please don’t write names or phone numbers.</p>
+        <label htmlFor="note" className="text-[15px] font-bold">Note to self (optional)</label>
+        <p className={`text-xs ${C.muted}`}>Stays on this device. Please don’t write names or phone numbers.</p>
         <textarea
           id="note" value={note} maxLength={280} rows={2}
-          onChange={(e) => { setNote(e.target.value); setSaved(false); }}
-          className="mt-2 w-full rounded-xl border border-stone-300 p-2 text-sm text-stone-900"
+          onChange={(e) => setNote(e.target.value)}
+          className="mt-2 w-full rounded-2xl border border-[#ECE6DC] bg-[#FAF7F2] p-3 text-sm"
           placeholder="e.g. forgot at night, was travelling"
         />
       </Card>
-
-      <button onClick={save} className="w-full rounded-xl bg-teal-700 py-3 font-semibold text-white">{prev ? "Update check-in" : "Save check-in"}</button>
-      {saved && (
-        <div className="mt-3 rounded-xl bg-emerald-50 p-3 text-center text-sm text-emerald-800">
-          Saved. {doses >= need ? "Full routine done today — nice." : `${need - doses} dose${need - doses === 1 ? "" : "s"} left today.`}{" "}
-          <button className="font-semibold underline" onClick={done}>Back to Today</button>
-        </div>
-      )}
+      <p className={`mb-4 px-1 text-xs ${C.muted}`}>To log a symptom, use <b>Help → What are you noticing?</b></p>
+      <button onClick={save} className={`${C.primary} h-14 w-full text-base`}>Save</button>
     </>
   );
 }
-const rank = (l: Level) => (l === "urgent" ? 2 : l === "doctor" ? 1 : 0);
+
+function BackButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button onClick={onClick} aria-label="Back" className="grid h-10 w-10 place-items-center rounded-full border border-[#ECE6DC] bg-white">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>
+    </button>
+  );
+}
 
 /* ---------------- progress ---------------- */
 
@@ -376,74 +437,96 @@ function Progress({ s }: { s: State }) {
   const span = Math.min(28, Math.max(daysBetween(from, t) + 1, 1));
   const days = Array.from({ length: 28 }, (_, i) => addDays(t, i - 27));
   const range = days.slice(28 - span);
-  const logged = range.filter((d) => s.checkins[d]);
   const doses = range.reduce((n, d) => n + Math.min(s.checkins[d]?.doses ?? 0, need), 0);
   const adherence = Math.round((doses / (span * need)) * 100);
+  const week = Math.floor(daysBetween(s.startDate!, t) / 7) + 1;
   const counts = new Map<string, number>();
   range.forEach((d) => s.checkins[d]?.symptoms.forEach((x) => counts.set(x, (counts.get(x) ?? 0) + 1)));
   const symList = symptomsFor(s.product!);
   const [confirm, setConfirm] = useState(false);
+  const [shared, setShared] = useState<string | null>(null);
+  const st = streak(s);
+  const product = PRODUCTS.find((p) => p.id === s.product)?.label;
+  const headline = !first ? "Your progress will show here" : adherence >= 80 ? "Steady and consistent" : "Building the habit";
+
+  const share = async () => {
+    const lines = [
+      `OnTrack summary (${fromKey(t).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })})`,
+      `Treatment: ${product}`,
+      `Started: ${fromKey(s.startDate!).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })} (week ${week})`,
+      `Doses taken, last ${span} day${span === 1 ? "" : "s"}: ${adherence}%`,
+      `Symptoms logged: ${counts.size ? [...counts].map(([id, n]) => `${symList.find((x) => x.id === id)?.label ?? id} ×${n}`).join(", ") : "none"}`,
+      "Self-recorded in OnTrack. Not a medical record.",
+    ].join("\n");
+    try {
+      if (navigator.share) { await navigator.share({ title: "OnTrack summary", text: lines }); setShared("Shared"); }
+      else { await navigator.clipboard.writeText(lines); setShared("Summary copied — paste it to your doctor"); }
+    } catch { /* user cancelled */ }
+  };
 
   return (
     <>
-      <div className="mb-3 grid grid-cols-3 gap-2">
-        <Stat value={`${adherence}%`} label={span === 1 ? "doses taken today" : `doses taken (last ${span} days)`} />
-        <Stat value={`${streak(s)}`} label="day streak" />
-        <Stat value={`${logged.length}/${span}`} label="days checked in" />
-      </div>
+      <p className={`mt-2 text-sm font-medium ${C.muted}`}>{span === 1 ? "Today" : `Last ${span} days`}</p>
+      <h1 className="mt-1 mb-5 text-[28px] font-bold leading-tight tracking-tight">{headline}</h1>
 
       <Card>
-        <h3 className="font-semibold text-stone-900">Last 4 weeks</h3>
-        <div className="mt-3 grid grid-cols-7 gap-1.5">
-          {["M", "T", "W", "T", "F", "S", "S"].map((d, i) => <div key={i} className="text-center text-[10px] text-stone-400">{d}</div>)}
+        <div className={`grid grid-cols-7 gap-1.5 text-center text-[11px] font-medium ${C.muted}`}>
+          {["M", "T", "W", "T", "F", "S", "S"].map((d, i) => <div key={i}>{d}</div>)}
+        </div>
+        <div className="mt-2 grid grid-cols-7 gap-1.5">
           {Array.from({ length: (fromKey(days[0]).getDay() + 6) % 7 }, (_, i) => <div key={`pad${i}`} />)}
           {days.map((d) => {
             const c = s.checkins[d];
             const before = d < s.startDate!;
             const frac = c ? Math.min(c.doses, need) / need : 0;
-            const color = before ? "bg-stone-100" : !c ? "bg-stone-200" : frac >= 1 ? "bg-teal-600" : frac > 0 ? "bg-teal-300" : "bg-rose-200";
+            const bg = before ? "border border-dashed border-[#E6E0D6]" : frac >= 1 ? "bg-[#7FA88E] text-white" : frac > 0 ? "bg-[#C6DBCB]" : "bg-[#EFEAE2]";
             return (
-              <div key={d} title={d} className={`grid aspect-square place-items-center rounded-md text-[10px] ${color} ${frac >= 1 ? "text-white" : "text-stone-600"} ${d === t ? "ring-2 ring-stone-800" : ""}`}>
+              <div key={d} title={d} className={`grid aspect-square place-items-center rounded-lg text-[10px] ${bg} ${d === t ? "ring-2 ring-[#1F2A24] ring-offset-2 ring-offset-white" : ""}`}>
                 {fromKey(d).getDate()}
               </div>
             );
           })}
         </div>
-        <div className="mt-3 flex flex-wrap gap-3 text-[10px] text-stone-500">
-          <Legend c="bg-teal-600" l="All doses" /><Legend c="bg-teal-300" l="Some" /><Legend c="bg-rose-200" l="None taken" /><Legend c="bg-stone-200" l="No check-in" />
+        <div className={`mt-3 flex flex-wrap gap-3 text-[11px] ${C.muted}`}>
+          <Legend c="bg-[#7FA88E]" l="All doses" /><Legend c="bg-[#C6DBCB]" l="Some" /><Legend c="bg-[#EFEAE2]" l="None logged" />
         </div>
       </Card>
 
+      <div className="mb-3 grid grid-cols-3 gap-2.5">
+        <Stat bg="bg-[#E4EEE6]" value={`${adherence}%`} label="doses taken" />
+        <Stat bg="bg-[#FDEBDD]" value={`${st} day${st === 1 ? "" : "s"}`} label="current streak" />
+        <Stat bg="bg-[#EEF0FA]" value={`Wk ${week}`} label="of treatment" />
+      </div>
+
       <Card>
-        <h3 className="font-semibold text-stone-900">Symptoms logged</h3>
+        <h3 className="text-[15px] font-bold">Things you logged</h3>
         {counts.size === 0 ? (
-          <p className="mt-1 text-sm text-stone-500">Nothing logged in the last 4 weeks.</p>
+          <p className={`mt-1 text-sm ${C.muted}`}>Nothing logged in the last 4 weeks.</p>
         ) : (
-          <ul className="mt-2 space-y-1.5 text-sm">
+          <ul className="mt-2 space-y-2 text-sm">
             {[...counts].sort((a, b) => b[1] - a[1]).map(([id, n]) => {
               const x = symList.find((y) => y.id === id);
               if (!x) return null;
               return (
-                <li key={id} className="flex items-center justify-between">
-                  <span className="text-stone-800">{x.label}</span>
-                  <span className="flex items-center gap-2">
-                    <span className={`rounded-full px-2 py-0.5 text-[10px] ${levelStyle[x.level].chip}`}>{levelStyle[x.level].label}</span>
-                    <span className="text-stone-500">{n}×</span>
-                  </span>
+                <li key={id} className="flex items-center justify-between gap-3">
+                  <span className="flex items-center gap-2"><span className={`h-2 w-2 rounded-full ${levelStyle[x.level].dot}`} />{x.label}</span>
+                  <span className={`shrink-0 ${C.muted}`}>{n === 1 ? "once" : `${n} times`} · {levelStyle[x.level].label.toLowerCase()}</span>
                 </li>
               );
             })}
           </ul>
         )}
-        <p className="mt-3 text-xs text-stone-500">Seeing a doctor? Show them this screen — it is a quick record of your routine and symptoms.</p>
       </Card>
 
-      <Card>
-        <h3 className="font-semibold text-stone-900">Your data</h3>
-        <p className="mt-1 text-xs text-stone-500">Started {fromKey(s.startDate!).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })} · {PRODUCTS.find((p) => p.id === s.product)?.label}</p>
+      <button onClick={share} className={`${C.ghost} h-13 mb-2 w-full py-3.5 text-[15px]`}>Share summary with my doctor</button>
+      {shared && <p className="mb-3 text-center text-xs font-semibold text-[#2F5D46]">{shared}</p>}
+
+      <Card className="mt-3">
+        <h3 className="text-[15px] font-bold">Your data</h3>
+        <p className={`mt-1 text-xs ${C.muted}`}>Started {fromKey(s.startDate!).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })} · {product}</p>
         <div className="mt-3 flex gap-2">
           <button
-            className="flex-1 rounded-xl border border-stone-300 py-2 text-sm text-stone-700"
+            className="h-11 flex-1 rounded-full border border-[#ECE6DC] text-sm font-semibold"
             onClick={() => {
               const url = URL.createObjectURL(new Blob([actions.exportJson()], { type: "application/json" }));
               const a = document.createElement("a");
@@ -454,9 +537,9 @@ function Progress({ s }: { s: State }) {
             Download my data
           </button>
           {confirm ? (
-            <button className="flex-1 rounded-xl bg-red-600 py-2 text-sm font-semibold text-white" onClick={() => actions.reset()}>Yes, erase all</button>
+            <button className="h-11 flex-1 rounded-full bg-[#9B2C1F] text-sm font-semibold text-white" onClick={() => actions.reset()}>Yes, erase all</button>
           ) : (
-            <button className="flex-1 rounded-xl border border-red-200 py-2 text-sm text-red-700" onClick={() => setConfirm(true)}>Start over</button>
+            <button className="h-11 flex-1 rounded-full border border-[#F2C9C2] text-sm font-semibold text-[#9B2C1F]" onClick={() => setConfirm(true)}>Start over</button>
           )}
         </div>
       </Card>
@@ -464,40 +547,112 @@ function Progress({ s }: { s: State }) {
   );
 }
 
-function Stat({ value, label }: { value: string; label: string }) {
+function Stat({ value, label, bg }: { value: string; label: string; bg: string }) {
   return (
-    <div className="rounded-2xl border border-stone-200 bg-white p-3 text-center shadow-sm">
-      <div className="text-xl font-semibold text-teal-800">{value}</div>
-      <div className="text-[10px] leading-tight text-stone-500">{label}</div>
+    <div className={`rounded-3xl p-3.5 ${bg}`}>
+      <div className="text-[22px] font-bold leading-tight">{value}</div>
+      <div className="mt-0.5 text-[11px] leading-tight text-[#4A524C]">{label}</div>
     </div>
   );
 }
-const Legend = ({ c, l }: { c: string; l: string }) => <span className="flex items-center gap-1"><span className={`h-2.5 w-2.5 rounded-sm ${c}`} />{l}</span>;
+const Legend = ({ c, l }: { c: string; l: string }) => <span className="flex items-center gap-1.5"><span className={`h-2.5 w-2.5 rounded-[3px] ${c}`} />{l}</span>;
 
-/* ---------------- ask ---------------- */
+/* ---------------- help ---------------- */
 
-function Ask({ s }: { s: State }) {
+function Help({ s, focus }: { s: State; focus: HelpFocus }) {
+  const t = today();
+  const ci = s.checkins[t];
+  const list = symptomsFor(s.product!);
   const qs = questionsFor(s.product!);
-  const [open, setOpen] = useState<string | null>(null);
-  return (
-    <>
-      <h2 className="mb-1 px-1 text-lg font-semibold text-stone-900">Is this normal?</h2>
-      <p className="mb-3 px-1 text-xs text-stone-500">The questions people most often ask about hair-loss treatments, answered from public health sources. Where the sources don’t cover something, we say so and send you to a doctor.</p>
-      {qs.map((q) => (
-        <Card key={q.id} className="p-0">
-          <button className="flex w-full items-start justify-between gap-3 p-4 text-left" onClick={() => setOpen(open === q.id ? null : q.id)} aria-expanded={open === q.id}>
-            <span className="text-sm font-medium text-stone-900">{q.q}</span>
-            <span className="text-stone-400">{open === q.id ? "−" : "+"}</span>
-          </button>
-          {open === q.id && (
-            <div className="border-t border-stone-100 px-4 pb-4 pt-3">
-              <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${levelStyle[q.level].chip}`}>{levelStyle[q.level].label}</span>
-              <p className="mt-2 text-sm leading-relaxed text-stone-800">{q.a}</p>
-              <Source k={q.source} />
-            </div>
-          )}
-        </Card>
-      ))}
-    </>
+  const [pick, setPick] = useState<string | null>(null);
+  const [more, setMore] = useState(false);
+  const [open, setOpen] = useState<string[]>(focus === "noresult" ? ["noresult", "stop"] : []);
+  const sel = list.find((x) => x.id === pick);
+  const logged = !!sel && !!ci?.symptoms.includes(sel.id);
+  const ordered = focus === "noresult" ? [...qs].sort((a, b) => +["noresult", "stop"].includes(b.id) - +["noresult", "stop"].includes(a.id)) : qs;
+
+  const toggleLog = () => {
+    if (!sel) return;
+    const base: CheckIn = ci ?? { doses: 0, symptoms: [] };
+    const symptoms = logged ? base.symptoms.filter((x) => x !== sel.id) : [...base.symptoms, sel.id];
+    actions.saveCheckIn(t, { ...base, symptoms });
+  };
+
+  const Chip = ({ id, label }: { id: string; label: string }) => (
+    <button
+      onClick={() => setPick(pick === id ? null : id)}
+      aria-pressed={pick === id}
+      className={`rounded-full px-4 py-2.5 text-sm transition ${pick === id ? "bg-[#1F2A24] font-semibold text-white" : "border border-[#E6E0D6] bg-white font-medium"}`}
+    >
+      {label}
+    </button>
   );
+
+  const answer = sel && (
+    <div className={`mt-5 rounded-3xl p-5 ${levelStyle[sel.level].box}`}>
+      <span className={`inline-flex rounded-full px-3 py-1 text-[13px] font-semibold ${levelStyle[sel.level].chip}`}>{levelStyle[sel.level].label}</span>
+      <p className="mt-3 text-[15px] leading-relaxed">{sel.advice}</p>
+      <Source k={sel.source} />
+      <button onClick={toggleLog} className={`${logged ? "bg-white/80 text-[#1F2A24]" : "bg-[#1F2A24] text-white"} mt-4 h-12 w-full rounded-full text-[15px] font-bold`}>
+        {logged ? "Logged today ✓ — tap to remove" : "Add to today’s log"}
+      </button>
+    </div>
+  );
+
+  const symptomBlock = (
+    <section className="mb-6">
+      <h1 className="mt-2 text-[26px] font-bold leading-tight tracking-tight">What are you noticing?</h1>
+      <p className={`mt-1 text-sm ${C.muted}`}>Tap one. We’ll tell you what’s known about it.</p>
+      <div className="mt-4 flex flex-wrap gap-2">
+        {list.filter((x) => x.level === "ok").map((x) => <Chip key={x.id} id={x.id} label={x.label} />)}
+      </div>
+      {sel?.level === "ok" && answer}
+      {more ? (
+        <>
+          <div className={`mt-5 mb-2 text-[11px] font-semibold uppercase tracking-wide ${C.muted}`}>Less common — worth checking</div>
+          <div className="flex flex-wrap gap-2">
+            {list.filter((x) => x.level !== "ok").map((x) => <Chip key={x.id} id={x.id} label={x.label} />)}
+          </div>
+          {sel && sel.level !== "ok" && answer}
+        </>
+      ) : (
+        <button onClick={() => setMore(true)} className="mt-4 text-[13px] font-semibold text-[#2F5D46]">Something else? Show other symptoms</button>
+      )}
+    </section>
+  );
+
+  const questionBlock = (
+    <section className="mb-6">
+      <h2 className={focus === "noresult" ? "mt-2 text-[26px] font-bold leading-tight tracking-tight" : "text-lg font-bold"}>
+        {focus === "noresult" ? "Before you stop" : "Common questions"}
+      </h2>
+      <p className={`mt-1 mb-3 text-sm ${C.muted}`}>
+        Answered from public health sources. Where they don’t cover something, we say so and send you to a doctor.
+      </p>
+      {ordered.map((q) => {
+        const isOpen = open.includes(q.id);
+        return (
+          <section key={q.id} className="mb-2 overflow-hidden rounded-3xl border border-[#F0EBE3] bg-white">
+            <button
+              className="flex w-full items-start justify-between gap-3 p-4 text-left"
+              onClick={() => setOpen(isOpen ? open.filter((x) => x !== q.id) : [...open, q.id])}
+              aria-expanded={isOpen}
+            >
+              <span className="text-sm font-semibold">{q.q}</span>
+              <span className={`text-lg leading-none ${C.muted}`}>{isOpen ? "−" : "+"}</span>
+            </button>
+            {isOpen && (
+              <div className="px-4 pb-4">
+                <span className={`inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${levelStyle[q.level].box} ${levelStyle[q.level].chip.split(" ").find((c) => c.startsWith("text-"))}`}>{levelStyle[q.level].label}</span>
+                <p className="mt-2 text-sm leading-relaxed text-[#3A423C]">{q.a}</p>
+                <Source k={q.source} />
+              </div>
+            )}
+          </section>
+        );
+      })}
+    </section>
+  );
+
+  return focus === "noresult" ? <>{questionBlock}{symptomBlock}</> : <>{symptomBlock}{questionBlock}</>;
 }

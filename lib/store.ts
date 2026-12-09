@@ -7,7 +7,8 @@ import type { ProductId } from "./content";
  * Everything is kept in this browser's localStorage only. No account, no server, no names,
  * no phone numbers, no photos: nothing leaves the device.
  */
-export type CheckIn = { doses: number; symptoms: string[]; note?: string };
+/** doses = taken today; skipped = missed doses the user chose to skip (so "up next" moves on). */
+export type CheckIn = { doses: number; symptoms: string[]; note?: string; skipped?: number };
 export type State = { product: ProductId | null; startDate: string | null; checkins: Record<string, CheckIn> };
 
 const KEY = "ontrack:v1";
